@@ -529,6 +529,26 @@ namespace UserConfigParams
             &m_wiimote_group,
             "A weight applied to the sin component of mapping wiimote angle to steering angle"));
 
+    // ---- Kids driving assistance
+    PARAM_PREFIX GroupUserConfigParam m_kids_driving_group
+        PARAM_DEFAULT(GroupUserConfigParam("KidsDriving", "Kids driving assistance"));
+
+    PARAM_PREFIX BoolUserConfigParam m_kids_tv_mode
+        PARAM_DEFAULT(BoolUserConfigParam(false, "enabled", &m_kids_driving_group,
+            "Enable kids driving assistance in local races."));
+    PARAM_PREFIX BoolUserConfigParam m_kids_auto_accelerate
+        PARAM_DEFAULT(BoolUserConfigParam(true, "auto-accelerate", &m_kids_driving_group,
+            "Accelerate automatically when the player is not braking."));
+    PARAM_PREFIX BoolUserConfigParam m_kids_steer_assist
+        PARAM_DEFAULT(BoolUserConfigParam(true, "steer-assist", &m_kids_driving_group,
+            "Help keep the kart in the drivable part of the track."));
+    PARAM_PREFIX BoolUserConfigParam m_kids_auto_rescue
+        PARAM_DEFAULT(BoolUserConfigParam(true, "auto-rescue", &m_kids_driving_group,
+            "Rescue the kart after it has been stuck for several seconds."));
+    PARAM_PREFIX BoolUserConfigParam m_kids_auto_items
+        PARAM_DEFAULT(BoolUserConfigParam(false, "auto-items", &m_kids_driving_group,
+            "Automatically use held items after a short delay."));
+
     // ---- Multitouch device
     PARAM_PREFIX GroupUserConfigParam        m_multitouch_group
         PARAM_DEFAULT( GroupUserConfigParam("Multitouch",

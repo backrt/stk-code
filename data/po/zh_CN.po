@@ -31,6 +31,22 @@ msgstr ""
 msgid "Extracting game data..."
 msgstr "提取游戏数据…"
 
+#. I18N: In the general settings
+msgid "Kids driving assistance"
+msgstr "儿童驾驶辅助"
+
+#. I18N: In the general settings
+msgid "Automatically use items in kids mode"
+msgstr "儿童模式下自动使用道具"
+
+#. I18N: In the general settings
+msgid "Changes take effect in the next race."
+msgstr "更改将在下一场比赛中生效。"
+
+#. I18N: In the general settings
+msgid "Use phone as controller"
+msgstr "手机扫码当手柄"
+
 #. I18N: In Android UI, po_extract_error
 msgid "Game data extraction error"
 msgstr "游戏数据提取错误"

@@ -4,6 +4,7 @@
 #
 # A script that creates the apk build
 
+set -e
 
 export DIRNAME=$(realpath "$(dirname "$0")")
 
@@ -12,8 +13,7 @@ export SDK_PATH_DEFAULT="$DIRNAME/android-sdk"
 
 export NDK_BUILD_SCRIPT="$DIRNAME/Android.mk"
 
-#export NDK_CCACHE=ccache
-export CPU_CORE="-j$(($(nproc) + 1))"
+export CPU_CORE="-j${STK_BUILD_JOBS:-$(($(nproc) + 1))}"
 
 if [ -z "$STK_MIN_ANDROID_SDK" ]; then
     export STK_MIN_ANDROID_SDK=21
@@ -27,7 +27,7 @@ if [ -z "$STK_NDK_VERSION" ]; then
     export STK_NDK_VERSION="28.1.13356709"
 fi
 
-export APP_NAME_RELEASE="SuperTuxKart"
+export APP_NAME_RELEASE="${STK_APP_NAME_RELEASE:-SuperTuxKart}"
 export PACKAGE_NAME_RELEASE="org.supertuxkart.stk"
 export PACKAGE_CLASS_NAME_RELEASE="org/supertuxkart/stk"
 export APP_DIR_NAME_RELEASE="supertuxkart"
@@ -43,7 +43,7 @@ export APP_ICON_BETA="$DIRNAME/icon-dbg.png"
 export APP_ICON_ADAPTIVE_BG_BETA="$DIRNAME/icon_adaptive_bg-dbg.png"
 export APP_ICON_ADAPTIVE_FG_BETA="$DIRNAME/icon_adaptive_fg-dbg.png"
 
-export APP_NAME_DEBUG="SuperTuxKart Debug"
+export APP_NAME_DEBUG="${STK_APP_NAME_DEBUG:-SuperTuxKart Debug}"
 export PACKAGE_NAME_DEBUG="org.supertuxkart.stk_dbg"
 export PACKAGE_CLASS_NAME_DEBUG="org/supertuxkart/stk_dbg"
 export APP_DIR_NAME_DEBUG="supertuxkart-dbg"
@@ -57,7 +57,7 @@ check_error()
 {
     if [ $? -gt 0 ]; then
         echo "Error ocurred."
-        exit
+        exit 1
     fi
 }
 
@@ -82,11 +82,10 @@ if [ "$COMPILE_ARCH" = "armv7" ]; then
     COMPILE_ARCH="armeabi-v7a"
 elif [ "$COMPILE_ARCH" = "aarch64" ]; then
     COMPILE_ARCH="arm64-v8a"
-elif [ "$COMPILE_ARCH" != "x86" ] && [ "$COMPILE_ARCH" != "x86_64" ] && \
-     [ "$COMPILE_ARCH" != "all" ]; then
+elif [[ ! "$COMPILE_ARCH" =~ ^(x86|x86_64|all|arm64-v8a|armeabi-v7a|arm64-v8a,armeabi-v7a)$ ]]; then
     echo "Unknown COMPILE_ARCH: $COMPILE_ARCH. Possible values are:" \
          "all, armv7, aarch64, x86, x86_64"
-    exit
+    exit 1
 fi
 
 # Update variables for selected build type
@@ -127,7 +126,17 @@ elif [ "$BUILD_TYPE" = "beta" ] || [ "$BUILD_TYPE" = "Beta" ]; then
 else
     echo "Unsupported BUILD_TYPE: $BUILD_TYPE. Possible values are: " \
          "debug, release"
-    exit
+    exit 1
+fi
+
+if [ -n "$APPLICATION_ID" ]; then
+    if [[ ! "$APPLICATION_ID" =~ ^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$ ]]; then
+        echo "Error: Invalid APPLICATION_ID." >&2
+        exit 1
+    fi
+    export PACKAGE_NAME="$APPLICATION_ID"
+    export PACKAGE_CLASS_NAME="${APPLICATION_ID//./\/}"
+    export APP_DIR_NAME="$APPLICATION_ID"
 fi
 
 # Check if we have access to the Android NDK and SDK
@@ -146,36 +155,42 @@ if [ ! -d "$NDK_PATH" ]; then
     echo "Error: Couldn't find $NDK_PATH directory. Please create a symlink" \
          "to your Android NDK installation in the $NDK_PATH_DEFAULT or set"  \
          "proper path in the NDK_PATH variable"
-    exit
+    exit 1
 fi
 
 if [ ! -d "$SDK_PATH" ]; then
     echo "Error: Couldn't find $SDK_PATH directory. Please create a symlink" \
          "to your Android SDK installation in the $SDK_PATH_DEFAULT or set"  \
          "proper path in the SDK_PATH variable"
-    exit
+    exit 1
 fi
 
-# Check if we have key for signing in release build
-if [ "$GRADLE_BUILD_TYPE" = "assembleRelease" ]; then
+RELEASE_SIGNING_MODE=${RELEASE_SIGNING_MODE:-keystore}
+case "$RELEASE_SIGNING_MODE" in
+    keystore|debug) ;;
+    *) echo "RELEASE_SIGNING_MODE must be keystore or debug." >&2; exit 1 ;;
+esac
+
+# Local debug signing uses AGP's debug keystore with the release build type.
+if [ "$GRADLE_BUILD_TYPE" = "assembleRelease" ] && [ "$RELEASE_SIGNING_MODE" = "keystore" ]; then
     if [ -z "$STK_KEYSTORE" ]; then
         echo "Error: STK_KEYSTORE variable is empty."
-        exit
+        exit 1
     fi
 
-    if [ ! -f "$STK_KEYSTORE" ]; then
-        echo "Error: Couldn't find $STK_KEYSTORE file."
-        exit
+    if [ ! -f "$STK_KEYSTORE" ] || [ ! -r "$STK_KEYSTORE" ]; then
+        echo "Error: STK_KEYSTORE must be a readable file."
+        exit 1
     fi
 
     if [ -z "$STK_STOREPASS" ]; then
         echo "Error: STK_STOREPASS variable is empty"
-        exit
+        exit 1
     fi
 
     if [ -z "$STK_ALIAS" ]; then
         echo "Error: STK_ALIAS variable is empty."
-        exit
+        exit 1
     fi
 else
     STK_KEYSTORE="empty"
@@ -197,7 +212,7 @@ fi
 
 if [ -z "$BUILD_TOOLS_VER" ] || [ ! -d "$SDK_PATH/build-tools/$BUILD_TOOLS_VER" ]; then
     echo "Error: Couldn't detect build-tools version."
-    exit
+    exit 1
 fi
 
 BUILD_TOOLS_FULL=(${BUILD_TOOLS_VER//./ })
@@ -221,7 +236,7 @@ if [ -z "$PROJECT_VERSION" ]; then
     else
         echo "Error: Variable PROJECT_VERSION is not set. It must have unique" \
              "value for release build."
-        exit
+        exit 1
     fi
 fi
 
@@ -230,7 +245,7 @@ if [ -z "$PROJECT_CODE" ]; then
         PROJECT_CODE="1"
     else
         echo "Error: Variable PROJECT_CODE is not set."
-        exit
+        exit 1
     fi
 fi
 
@@ -238,7 +253,7 @@ if [ -d "$DIRNAME/assets/data" ]; then
     if [ ! -f "$DIRNAME/assets/data/supertuxkart.$PROJECT_VERSION" ]; then
         echo "Error: supertuxkart.$PROJECT_VERSION doesn't exist in" \
              "assets/data directory."
-        exit
+        exit 1
     fi
 fi
 
@@ -440,36 +455,28 @@ $MAGICK "$APP_ICON_ADAPTIVE_FG" -scale 324x324 "$DIRNAME/res/drawable-xxhdpi/ico
 $MAGICK "$APP_ICON_ADAPTIVE_FG" -scale 432x432 "$DIRNAME/res/drawable-xxxhdpi/icon_fg.png"
 
 export ANDROID_HOME="$SDK_PATH"
-./gradlew -Pcompile_sdk_version="$COMPILE_SDK_VERSION"   \
-          -Pmin_sdk_version="$STK_MIN_ANDROID_SDK"       \
-          -Pcompile_sdk_version="$STK_TARGET_ANDROID_SDK"\
-          -Ptarget_sdk_version="$STK_TARGET_ANDROID_SDK" \
-          -Pstorepass="$STK_STOREPASS"                   \
-          -Pkeystore="$STK_KEYSTORE"                     \
-          -Palias="$STK_ALIAS"                           \
-          -Pndk_version="$STK_NDK_VERSION"               \
-          -Pcompile_arch="$COMPILE_ARCH"                 \
-          -Pcpu_core="$CPU_CORE"                         \
-          -Ppackage_name="$PACKAGE_NAME"                 \
-          -Pversion_name="$PROJECT_VERSION"              \
-          -Pversion_code="$PROJECT_CODE"                 \
-          $GRADLE_BUILD_TYPE
-
-if [ "$GRADLE_BUILD_TYPE" = "assembleRelease" ]; then
-./gradlew -Pcompile_sdk_version="$COMPILE_SDK_VERSION"   \
-          -Pmin_sdk_version="$STK_MIN_ANDROID_SDK"       \
-          -Pcompile_sdk_version="$STK_TARGET_ANDROID_SDK"\
-          -Ptarget_sdk_version="$STK_TARGET_ANDROID_SDK" \
-          -Pstorepass="$STK_STOREPASS"                   \
-          -Pkeystore="$STK_KEYSTORE"                     \
-          -Palias="$STK_ALIAS"                           \
-          -Pndk_version="$STK_NDK_VERSION"               \
-          -Pcompile_arch="$COMPILE_ARCH"                 \
-          -Pcpu_core="$CPU_CORE"                         \
-          -Ppackage_name="$PACKAGE_NAME"                 \
-          -Pversion_name="$PROJECT_VERSION"              \
-          -Pversion_code="$PROJECT_CODE"                 \
-          "bundleRelease"
+export ORG_GRADLE_PROJECT_storepass="$STK_STOREPASS"
+export ORG_GRADLE_PROJECT_keypass="${STK_KEYPASS:-$STK_STOREPASS}"
+export ORG_GRADLE_PROJECT_keystore="$STK_KEYSTORE"
+export ORG_GRADLE_PROJECT_alias="$STK_ALIAS"
+gradle_options=(
+    "-Pmin_sdk_version=$STK_MIN_ANDROID_SDK"
+    "-Pcompile_sdk_version=$STK_TARGET_ANDROID_SDK"
+    "-Ptarget_sdk_version=$STK_TARGET_ANDROID_SDK"
+    "-Pbuild_tools_version=$BUILD_TOOLS_VER"
+    "-Pndk_version=$STK_NDK_VERSION"
+    "-Pcompile_arch=$COMPILE_ARCH"
+    "-Pcpu_core=$CPU_CORE"
+    "-Ppackage_name=$PACKAGE_NAME"
+    "-Pversion_name=$PROJECT_VERSION"
+    "-Pversion_code=$PROJECT_CODE"
+    "-Prelease_signing_mode=$RELEASE_SIGNING_MODE"
+)
+if [ "${STK_GRADLE_OFFLINE:-0}" = "1" ]; then
+    gradle_options+=(--offline)
 fi
-
-check_error
+gradle_tasks=("$GRADLE_BUILD_TYPE")
+if [ "$GRADLE_BUILD_TYPE" = "assembleRelease" ] && [ "${STK_APK_ONLY:-0}" != "1" ]; then
+    gradle_tasks+=(bundleRelease)
+fi
+"${STK_GRADLE:-./gradlew}" "${gradle_options[@]}" "${gradle_tasks[@]}"

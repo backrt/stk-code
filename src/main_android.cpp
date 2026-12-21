@@ -129,6 +129,7 @@ void override_default_params_for_mobile()
         // For some android tv sdl returns a touch screen device even it doesn't
         // have
         UserConfigParams::m_multitouch_draw_gui = false;
+        UserConfigParams::m_kids_tv_mode = true;
         g_android_main_user_agent = " (AndroidTV)";
     }
     else if (SDL_IsChromebook())

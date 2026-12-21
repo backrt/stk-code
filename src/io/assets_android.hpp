@@ -37,6 +37,8 @@ private:
     std::string getPreferredPath(const std::vector<std::string>& paths);
     void setProgressBar(int progress);
 public:
+    static constexpr const char* LEAN_PROFILE_MARKER = "stk-asset-profile.zh-en";
+
     AssetsAndroid(FileManager* file_manager);
     ~AssetsAndroid() {};
 

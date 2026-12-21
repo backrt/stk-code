@@ -57,6 +57,10 @@
 
 #include "LinearMath/btTransform.h"
 
+#ifdef ANDROID
+#include <SDL_system.h>
+#endif
+
 /** The constructor for a local player kart, i.e. a player that is playing
  *  on this machine (non-local player would be network clients).
  *  \param kart_name Name of the kart.
@@ -75,6 +79,23 @@ LocalPlayerController::LocalPlayerController(AbstractKart *kart,
     m_player = StateManager::get()->getActivePlayer(local_player_id);
     if(m_player)
         m_player->setKart(kart);
+
+    auto* race = RaceManager::get();
+    if (m_player && UserConfigParams::m_kids_tv_mode &&
+        !NetworkConfig::get()->isNetworking() &&
+        race->getNumLocalPlayers() == 1 &&
+        race->getMajorMode() == RaceManager::MAJOR_MODE_SINGLE &&
+        race->getMinorMode() == RaceManager::MINOR_MODE_NORMAL_RACE &&
+        !race->isRecordingRace() && !race->isWatchingReplay())
+    {
+        bool keyboard_only = false;
+#ifdef ANDROID
+        keyboard_only = SDL_IsAndroidTV();
+#endif
+        const auto* device = m_player->getDevice();
+        enableKidsAssist(keyboard_only,
+                         !device || device->getType() == DT_KEYBOARD);
+    }
 
     // Keep a pointer to the camera to remove the need to search for
     // the right camera once per frame later.

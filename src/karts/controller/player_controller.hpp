@@ -20,13 +20,27 @@
 #define HEADER_PLAYER_CONTROLLER_HPP
 
 #include "karts/controller/controller.hpp"
+#include "karts/controller/kart_control.hpp"
+
+#include <memory>
 
 class AbstractKart;
+class KidsDrivingAssist;
 class Player;
 
 class PlayerController : public Controller
 {
 friend class KartRewinder;
+
+private:
+    std::unique_ptr<KidsDrivingAssist> m_kids_assist;
+    KartControl m_manual_controls;
+    bool m_kids_keyboard_only = false;
+    bool m_kids_keyboard_active = false;
+
+    void updateManualControls(int ticks);
+    void applyKidsAssist(int ticks);
+
 protected:
     int            m_steer_val, m_steer_val_l, m_steer_val_r;
     uint16_t       m_prev_accel;
@@ -36,6 +50,7 @@ protected:
     int            m_penalty_ticks;
 
     virtual void  steer(int ticks, int steer_val);
+    void enableKidsAssist(bool keyboard_only, bool keyboard_active);
 
 public:
                  PlayerController(AbstractKart *kart);
@@ -49,6 +64,7 @@ public:
     virtual void reset             () OVERRIDE;
     virtual void handleZipper(bool play_sound) OVERRIDE;
     virtual void resetInputState();
+    bool acceptKidsInputDevice(PlayerAction action, bool keyboard, int value);
     virtual bool saveState(BareNetworkString *buffer) const OVERRIDE;
     virtual void rewindTo(BareNetworkString *buffer) OVERRIDE;
     // ------------------------------------------------------------------------

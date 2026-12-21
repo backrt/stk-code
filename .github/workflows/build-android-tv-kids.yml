@@ -1,0 +1,136 @@
+name: Android TV Kids APK
+
+on:
+  push:
+    branches: [android-tv-kids]
+  workflow_dispatch:
+    inputs:
+      abis:
+        description: Android ABIs
+        type: choice
+        default: arm64-v8a
+        options: [arm64-v8a, 'arm64-v8a,armeabi-v7a', all]
+      build_type:
+        description: Build type (Release requires the repository signing secrets)
+        type: choice
+        default: debug
+        options: [debug, release]
+      assets_mode:
+        description: Asset source
+        type: choice
+        default: official-apk
+        options: [official-apk, source-tarball]
+      asset_profile:
+        description: Asset profile (zh-en keeps English and Simplified Chinese)
+        type: choice
+        default: full
+        options: [full, zh-en]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate scripts and run driving-assistance tests
+        run: |
+          bash -n android/make.sh
+          bash -n android/tv-build/build-android-tv-apk.sh
+          bash -n android/tv-build/docker-build.sh
+          python3 - "$RUNNER_TEMP/fixture.apk" <<'PY'
+          import sys
+          from pathlib import Path
+          from zipfile import ZipFile
+          with ZipFile(sys.argv[1], "w") as apk:
+              apk.writestr("assets/data/tracks/fixture/track.xml", "<track/>")
+              apk.writestr("assets/data/karts/fixture/kart.xml", "<kart/>")
+              apk.writestr("assets/data/gui/screens/options/options_general.stkgui", "upstream")
+              apk.writestr("assets/data/po/zh_CN.po", "upstream")
+              apk.writestr("assets/data/po/fr.po", "upstream")
+              apk.write("data/stk_config.xml", "assets/data/stk_config.xml")
+              for font in Path("data/ttf").iterdir():
+                  if font.suffix in (".ttf", ".otf"):
+                      apk.writestr("assets/" + font.as_posix(), "fixture font")
+          PY
+          for profile in full zh-en; do
+            ASSET_PROFILE="$profile" bash android/tv-build/build-android-tv-apk.sh --dry-run "$RUNNER_TEMP/fixture.apk"
+          done
+          c++ -std=c++14 -Wall -Wextra -Werror -Isrc \
+            src/karts/controller/kids_driving_assist.cpp tests/kids_driving_assist_test.cpp \
+            -o "$RUNNER_TEMP/kids-driving-assist-test"
+          "$RUNNER_TEMP/kids-driving-assist-test"
+      - name: Test LAN controller QR codes and WebSocket server
+        run: |
+          mkdir -p "$RUNNER_TEMP/lan-controller-classes"
+          javac --release 17 -encoding UTF-8 -d "$RUNNER_TEMP/lan-controller-classes" \
+            android/src/main/java/{QrCodeEncoder,LanInputBridge,LanControllerServer}.java tests/android/*.java
+          java -cp "$RUNNER_TEMP/lan-controller-classes" org.stk.controller.QrCodeEncoderTest
+          java -cp "$RUNNER_TEMP/lan-controller-classes" org.stk.controller.LanControllerServerTest .
+
+  build:
+    if: github.event_name == 'workflow_dispatch'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      ABIS: ${{ inputs.abis }}
+      BUILD_TYPE: ${{ inputs.build_type }}
+      ASSETS_MODE: ${{ inputs.assets_mode }}
+      ASSET_PROFILE: ${{ inputs.asset_profile }}
+      RELEASE_SIGNING_MODE: keystore
+      PROJECT_CODE: ${{ github.run_number }}
+      DOWNLOAD_DIR: ${{ runner.temp }}/stk-downloads
+      OUTPUT_DIR: ${{ runner.temp }}/stk-dist
+      TV_BUILD_CACHE_DIR: ${{ runner.temp }}/stk-cache
+      TV_BUILD_IMAGE: stk-tv-kids-android:ci
+      TV_SKIP_IMAGE_BUILD: '1'
+      DEPENDENCIES_URL: ${{ vars.STK_ANDROID_DEPENDENCIES_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build or restore the Linux SDK, NDK and Gradle image
+        uses: docker/build-push-action@v6
+        with:
+          context: android/tv-build
+          platforms: linux/amd64
+          load: true
+          tags: stk-tv-kids-android:ci
+          cache-from: type=gha,scope=stk-tv-kids-toolchain
+          cache-to: type=gha,scope=stk-tv-kids-toolchain,mode=max
+      - name: Restore dependency downloads and Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.DOWNLOAD_DIR }}
+            ${{ env.TV_BUILD_CACHE_DIR }}/gradle/caches
+            ${{ env.TV_BUILD_CACHE_DIR }}/native/ccache
+            ${{ env.TV_BUILD_CACHE_DIR }}/native/linkernsbypass-*
+            ${{ env.TV_BUILD_CACHE_DIR }}/native/meson-packages
+          key: stk-tv-noble-r28b-${{ inputs.abis }}-${{ inputs.assets_mode }}-${{ hashFiles('android/tv-build/Dockerfile', 'android/tv-build/build-android-tv-apk.sh', 'android/build.gradle', 'android/make_deps.sh', 'cmake/Toolchain-android.cmake') }}
+      - name: Build and verify the APK
+        env:
+          STK_KEYSTORE_BASE64: ${{ inputs.build_type == 'release' && secrets.STK_KEYSTORE_BASE64 || '' }}
+          STK_STOREPASS: ${{ inputs.build_type == 'release' && secrets.STK_STOREPASS || '' }}
+          STK_KEYPASS: ${{ inputs.build_type == 'release' && secrets.STK_KEYPASS || '' }}
+          STK_ALIAS: ${{ inputs.build_type == 'release' && secrets.STK_ALIAS || '' }}
+        run: |
+          if [[ "$BUILD_TYPE" == release ]]; then
+            : "${STK_KEYSTORE_BASE64:?Set the STK_KEYSTORE_BASE64 secret for release}"
+            : "${STK_STOREPASS:?Set the STK_STOREPASS secret for release}"
+            : "${STK_ALIAS:?Set the STK_ALIAS secret for release}"
+            export STK_KEYSTORE=$(mktemp "$RUNNER_TEMP/stk-keystore.XXXXXXXX")
+            trap 'rm -f -- "$STK_KEYSTORE"' EXIT
+            printf '%s' "$STK_KEYSTORE_BASE64" | base64 --decode > "$STK_KEYSTORE"
+            unset STK_KEYSTORE_BASE64
+          fi
+          bash android/tv-build/docker-build.sh
+      - name: Upload APK and SHA-256 manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperTuxKart-TV-Kids-${{ inputs.asset_profile }}-${{ inputs.build_type }}-${{ github.run_number }}
+          path: |
+            ${{ env.OUTPUT_DIR }}/*.apk
+            ${{ env.OUTPUT_DIR }}/SHA256SUMS.txt
+          if-no-files-found: error

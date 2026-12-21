@@ -2529,6 +2529,23 @@ int main(int argc, char *argv[])
         }
         else if (!UserConfigParams::m_no_start_screen)
         {
+            bool created_tv_player = false;
+#ifdef ANDROID
+            if (SDL_IsAndroidTV() && PlayerManager::get()->getNumPlayers() == 0)
+            {
+                auto* players = PlayerManager::get();
+                players->setCurrentPlayer(players->addNewPlayer(L"Player"));
+                players->save();
+                created_tv_player = true;
+                if (UserConfigParams::m_internet_status ==
+                    Online::RequestManager::IPERM_NOT_ASKED)
+                {
+                    UserConfigParams::m_internet_status =
+                        Online::RequestManager::IPERM_NOT_ALLOWED;
+                    user_config->saveConfig();
+                }
+            }
+#endif
             if (UserConfigParams::m_enforce_current_player)
             {
                 PlayerManager::get()->enforceCurrentPlayer();
@@ -2538,8 +2555,8 @@ int main(int argc, char *argv[])
             // so we immediately start the main menu (unless it was requested
             // to always show the login screen). Otherwise show the login
             // screen first.
-            if(PlayerManager::getCurrentPlayer() && !
-                UserConfigParams::m_always_show_login_screen)
+            if (created_tv_player || (PlayerManager::getCurrentPlayer() &&
+                !UserConfigParams::m_always_show_login_screen))
             {
                 MainMenuScreen::getInstance()->push();
             }

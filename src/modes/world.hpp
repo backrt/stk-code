@@ -133,6 +133,7 @@ protected:
      *  True by default, change to false in a child class to disable.
     */
     bool        m_use_highscores;
+    bool        m_kids_assistance_used = false;
 
     void  updateHighscores  (int* best_highscore_rank);
     void  resetAllKarts     ();
@@ -386,6 +387,7 @@ public:
     // ------------------------------------------------------------------------
     /** \return whether this world can generate/have highscores */
     bool useHighScores() const { return m_use_highscores; }
+    void markKidsAssistanceUsed() { m_kids_assistance_used = true; }
     // ------------------------------------------------------------------------
     /** Override if you want to know when a kart presses fire */
     virtual void onFirePressed(Controller* who) {}

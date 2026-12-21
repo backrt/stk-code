@@ -28,6 +28,11 @@
 
 #include <IrrlichtDevice.h>
 
+#if defined(ANDROID) && !defined(SERVER_ONLY)
+#include <SDL_system.h>
+#include <jni.h>
+#endif
+
 using namespace GUIEngine;
 using namespace Online;
 
@@ -71,6 +76,22 @@ void OptionsScreenGeneral::init()
     CheckBoxWidget* show_login = getWidget<CheckBoxWidget>("show-login");
     assert( show_login!= NULL );
     show_login->setState( UserConfigParams::m_always_show_login_screen);
+
+    auto* kids = getWidget<CheckBoxWidget>("kids-driving-assistance");
+    kids->setState(UserConfigParams::m_kids_tv_mode);
+    kids->setTooltip(_("Changes take effect in the next race."));
+    auto* auto_items = getWidget<CheckBoxWidget>("kids-auto-items");
+    auto_items->setState(UserConfigParams::m_kids_auto_items);
+    auto_items->setActive(kids->getState());
+
+    if (auto* lan_controller = getWidget("lan_controller"))
+    {
+#if defined(ANDROID) && !defined(SERVER_ONLY)
+        lan_controller->setVisible(SDL_IsAndroidTV());
+#else
+        lan_controller->setVisible(false);
+#endif
+    }
 
     OptionsCommon::setTabStatus();
 
@@ -173,6 +194,41 @@ void OptionsScreenGeneral::eventCallback(Widget* widget, const std::string& name
         assert( handicap != NULL );
         UserConfigParams::m_per_player_difficulty = handicap->getState();
     }
+    else if (name == "kids-driving-assistance")
+    {
+        UserConfigParams::m_kids_tv_mode =
+            getWidget<CheckBoxWidget>(name.c_str())->getState();
+        getWidget<CheckBoxWidget>("kids-auto-items")->setActive(
+            UserConfigParams::m_kids_tv_mode);
+    }
+    else if (name == "kids-auto-items")
+    {
+        UserConfigParams::m_kids_auto_items =
+            getWidget<CheckBoxWidget>(name.c_str())->getState();
+    }
+#ifdef ANDROID
+    else if (name == "lan_controller" && SDL_IsAndroidTV())
+    {
+        auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+        if (!env)
+            return;
+        auto activity = static_cast<jobject>(SDL_AndroidGetActivity());
+        if (!activity)
+            return;
+        jclass activity_class = env->GetObjectClass(activity);
+        jmethodID show_dialog = env->GetMethodID(activity_class,
+            "showLanControllerDialog", "()V");
+        if (show_dialog)
+            env->CallVoidMethod(activity, show_dialog);
+        if (env->ExceptionCheck())
+        {
+            env->ExceptionDescribe();
+            env->ExceptionClear();
+        }
+        env->DeleteLocalRef(activity_class);
+        env->DeleteLocalRef(activity);
+    }
+#endif
 #ifdef MOBILE_STK
     else if (name=="assets_settings")
     {

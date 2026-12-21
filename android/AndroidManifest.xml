@@ -15,9 +15,11 @@
 
         <activity android:name=".SuperTuxKartActivity"
                   android:label="@string/app_name"
+                  android:banner="@drawable/banner"
                   android:launchMode="singleTask"
                   android:configChanges="fontScale|keyboard|keyboardHidden|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|uiMode|layoutDirection|grammaticalGender|fontWeightAdjustment|smallestScreenSize"
                   android:screenOrientation="sensorLandscape"
+                  android:enableOnBackInvokedCallback="false"
                   android:preferMinimalPostProcessing="true"
                   android:exported="true">
 
@@ -60,6 +62,8 @@
 
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
     <!-- Allow writing to external storage -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />

@@ -20,6 +20,11 @@
 #include "input/keyboard_device.hpp"
 
 #include "input/keyboard_config.hpp"
+
+#ifdef ANDROID
+#include <Keycodes.h>
+#include <SDL_system.h>
+#endif
 // ----------------------------------------------------------------------------
 KeyboardDevice::KeyboardDevice(KeyboardConfig *configuration)
 {
@@ -60,8 +65,17 @@ bool KeyboardDevice::processAndMapInput(Input::InputType type,  const int id,
     assert(type==Input::IT_KEYBOARD);
     if (mode == InputManager::INGAME)
     {
-        return m_configuration->getGameAction(Input::IT_KEYBOARD, id, 0,
-                                              action);
+        if (m_configuration->getGameAction(Input::IT_KEYBOARD, id, 0, action))
+            return true;
+#ifdef ANDROID
+        // Preserve the configured binding (Space by default) as well.
+        if (id == irr::IRR_KEY_RETURN && SDL_IsAndroidTV())
+        {
+            *action = PA_FIRE;
+            return true;
+        }
+#endif
+        return false;
     }
     else
     {

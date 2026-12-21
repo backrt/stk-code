@@ -25,9 +25,11 @@
 #include "items/item.hpp"
 #include "items/powerup.hpp"
 #include "karts/abstract_kart.hpp"
+#include "karts/controller/kids_driving_assist.hpp"
 #include "karts/kart_properties.hpp"
 #include "karts/skidding.hpp"
 #include "karts/rescue_animation.hpp"
+#include "modes/linear_world.hpp"
 #include "modes/world.hpp"
 #include "network/game_setup.hpp"
 #include "network/rewind_manager.hpp"
@@ -36,12 +38,129 @@
 #include "network/network_string.hpp"
 #include "race/history.hpp"
 #include "states_screens/race_gui_base.hpp"
+#include "tracks/drive_graph.hpp"
+#include "tracks/drive_node.hpp"
+#include "tracks/track.hpp"
+#include "tracks/track_sector.hpp"
 #include "utils/constants.hpp"
 #include "utils/log.hpp"
 #include "utils/string_utils.hpp"
 #include "utils/translation.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
+
+namespace
+{
+    const DriveNode* getDriveNode(const DriveGraph& graph, int index)
+    {
+        if (index < 0 || static_cast<unsigned int>(index) >= graph.getNumNodes())
+            return nullptr;
+        const auto* node = graph.getNode(index);
+        return node->isIgnored() ? nullptr : node;
+    }
+
+    void readRoad(const AbstractKart& kart, const LinearWorld& world,
+                  KidsDrivingAssist::Frame& frame)
+    {
+        const auto* graph = DriveGraph::get();
+        if (!graph)
+            return;
+
+        const auto* sector = world.getTrackSector(kart.getWorldKartId());
+        const auto* last = getDriveNode(*graph, sector->getLastValidGraphNode());
+        const auto* node = getDriveNode(*graph, sector->getCurrentGraphNode());
+        if (!node)
+            node = last;
+        const auto* track = Track::getCurrentTrack();
+        const auto* rescue_node = last ? last : node;
+        const auto* rescue_predecessor = rescue_node &&
+            rescue_node->getNumberOfPredecessors() > 0
+            ? getDriveNode(*graph, rescue_node->getPredecessor(0)) : nullptr;
+        frame.can_rescue = track && track->isAutoRescueEnabled() &&
+            rescue_predecessor && rescue_predecessor->getNumberOfPredecessors() > 0 &&
+            getDriveNode(*graph, rescue_predecessor->getPredecessor(0));
+        if (!node)
+            return;
+
+        const btVector3& lower = node->getLowerCenter();
+        const btVector3& upper = node->getUpperCenter();
+        const btVector3 segment = upper - lower;
+        const float length = segment.length();
+        if (length < 0.1f)
+            return;
+        const btVector3 forward = segment / length;
+        btVector3 right = node->getNormal().cross(forward);
+        if (right.length2() < 0.01f)
+            return;
+        right.normalize();
+
+        const btVector3& origin = kart.getXYZ();
+        const float along = std::max(0.0f, std::min(length,
+            static_cast<float>((origin - lower).dot(forward))));
+        const btVector3 closest = lower + forward * along;
+        const float half_width = node->getPathWidth() * 0.5f -
+                                 kart.getKartWidth() * 0.5f - 0.25f;
+        if (half_width <= 0.1f)
+            return;
+        const float lateral = (origin - closest).dot(right);
+        frame.lateral_fraction = lateral / half_width;
+        frame.predicted_fraction =
+            (lateral + 0.32f * kart.getVelocity().dot(right)) / half_width;
+
+        float remaining = std::min(17.0f, 4.0f + 0.60f * std::max(0.0f, frame.speed));
+        float lane_length = length - along;
+        btVector3 start = closest;
+        btVector3 target = upper;
+        // Keep a deterministic choice at forks using the track's ordered
+        // successors. Cap the search for degenerate or cyclic drivelines.
+        for (int step = 0; step < 24; ++step)
+        {
+            if (lane_length >= remaining)
+            {
+                target = start.lerp(target, remaining / lane_length);
+                break;
+            }
+            const DriveNode* next = nullptr;
+            for (unsigned int i = 0; i < node->getNumberOfSuccessors(); ++i)
+            {
+                const auto* candidate = getDriveNode(*graph, node->getSuccessor(i));
+                if (candidate && !candidate->letAIIgnore())
+                {
+                    next = candidate;
+                    break;
+                }
+            }
+            if (!next)
+                break;
+            remaining -= lane_length;
+            start = target;
+            node = next;
+            target = node->getUpperCenter();
+            lane_length = (target - start).length();
+        }
+
+        const btTransform to_local = kart.getTrans().inverse();
+        const btVector3 aim = to_local(target);
+        const btVector3 inward = to_local(closest + forward * 3.5f);
+        const float wheel_base = kart.getKartProperties()->getWheelBase();
+        const float max_steer = std::max(0.1f, kart.getMaxSteerAngle());
+        const auto steer_to = [wheel_base, max_steer](const btVector3& p)
+        {
+            if (p.z() < 0.25f)
+                return p.x() < 0.0f ? -1.0f : 1.0f;
+            const float distance2 = p.x() * p.x() + p.z() * p.z();
+            const float sine = 2.0f * wheel_base * p.x() / distance2;
+            return std::asin(std::max(-1.0f, std::min(1.0f, sine))) / max_steer;
+        };
+        frame.center_steer = std::max(-1.0f, std::min(1.0f, steer_to(aim)));
+        frame.edge_steer = std::max(-1.0f, std::min(1.0f, steer_to(inward)));
+        const float heading_error = std::abs(std::atan2(aim.x(), aim.z()));
+        frame.safe_speed = std::max(7.0f, 17.0f - 13.0f * heading_error);
+        frame.has_road = true;
+    }
+}
 
 PlayerController::PlayerController(AbstractKart *kart)
                 : Controller(kart)
@@ -57,6 +176,42 @@ PlayerController::~PlayerController()
 }   // ~PlayerController
 
 //-----------------------------------------------------------------------------
+void PlayerController::enableKidsAssist(bool keyboard_only, bool keyboard_active)
+{
+    KidsDrivingAssist::Settings settings;
+    settings.enabled = true;
+    settings.auto_accelerate = UserConfigParams::m_kids_auto_accelerate;
+    settings.steer = UserConfigParams::m_kids_steer_assist;
+    settings.rescue = UserConfigParams::m_kids_auto_rescue;
+    settings.auto_items = UserConfigParams::m_kids_auto_items;
+    m_kids_assist.reset(new KidsDrivingAssist(settings));
+    m_kids_keyboard_only = keyboard_only;
+    m_kids_keyboard_active = keyboard_active;
+    setControls(&m_manual_controls);
+}
+
+//-----------------------------------------------------------------------------
+bool PlayerController::acceptKidsInputDevice(PlayerAction action, bool keyboard,
+                                             int value)
+{
+    if (!m_kids_assist || !m_kids_keyboard_only ||
+        m_kids_keyboard_active == keyboard ||
+        (action != PA_STEER_LEFT && action != PA_STEER_RIGHT &&
+         action != PA_ACCEL && action != PA_BRAKE && action != PA_FIRE &&
+         action != PA_DRIFT && action != PA_NITRO &&
+         action != PA_RESCUE && action != PA_LOOK_BACK))
+        return true;
+
+    // A release from the previous device must not clear current controls.
+    // SDL already applies its deadzone; require a deliberate input to switch.
+    if (value <= Input::MAX_VALUE / 8)
+        return false;
+    resetInputState();
+    m_kids_keyboard_active = keyboard;
+    return true;
+}
+
+//-----------------------------------------------------------------------------
 /** Resets the player kart for a new or restarted race.
  */
 void PlayerController::reset()
@@ -68,6 +223,11 @@ void PlayerController::reset()
     m_prev_accel    = 0;
     m_prev_nitro    = false;
     m_penalty_ticks = 0;
+    if (m_kids_assist)
+    {
+        m_kids_assist->reset();
+        m_manual_controls.reset();
+    }
 }   // reset
 
 // ----------------------------------------------------------------------------
@@ -84,6 +244,11 @@ void PlayerController::resetInputState()
     m_prev_accel            = 0;
     m_prev_nitro            = false;
     m_controls->reset();
+    if (m_kids_assist)
+    {
+        m_kids_assist->reset();
+        m_kart->getControls().reset();
+    }
 }   // resetInputState
 
 // ----------------------------------------------------------------------------
@@ -326,6 +491,14 @@ void PlayerController::skidBonusTriggered()
  */
 void PlayerController::update(int ticks)
 {
+    updateManualControls(ticks);
+    if (m_kids_assist)
+        applyKidsAssist(ticks);
+}
+
+//-----------------------------------------------------------------------------
+void PlayerController::updateManualControls(int ticks)
+{
     steer(ticks, m_steer_val);
 
     if (World::getWorld()->isStartPhase())
@@ -364,6 +537,57 @@ void PlayerController::update(int ticks)
         m_controls->setRescue(false);
     }
 }   // update
+
+//-----------------------------------------------------------------------------
+void PlayerController::applyKidsAssist(int ticks)
+{
+    auto& controls = m_kart->getControls();
+    controls = m_manual_controls;
+    auto* world = dynamic_cast<LinearWorld*>(World::getWorld());
+    KidsDrivingAssist::Frame frame;
+    frame.active = world && world->isActiveRacePhase() &&
+        !m_kart->getKartAnimation() && !m_kart->hasFinishedRace() &&
+        !NetworkConfig::get()->isNetworking() &&
+        (!history || !history->replayHistory()) &&
+        (!m_kids_keyboard_only || m_kids_keyboard_active) &&
+        world->getTicksSinceStart() >= m_penalty_ticks;
+    frame.dt = stk_config->ticks2Time(ticks);
+    frame.steer = m_manual_controls.getSteer();
+    frame.steer_intent = -m_steer_val / 32768.0f;
+    frame.accel = m_manual_controls.getAccel();
+    frame.brake = m_manual_controls.getBrake();
+    frame.fire = m_manual_controls.getFire();
+    if (frame.active)
+    {
+        frame.brake = frame.brake || m_prev_brake;
+        frame.speed = m_kart->getSpeed();
+        frame.grounded = m_kart->isOnGround();
+        frame.x = m_kart->getXYZ().getX();
+        frame.y = m_kart->getXYZ().getY();
+        frame.z = m_kart->getXYZ().getZ();
+        const auto* powerup = m_kart->getPowerup();
+        frame.has_item = powerup && powerup->getNum() > 0;
+        if (frame.grounded)
+            readRoad(*m_kart, *world, frame);
+    }
+
+    const auto out = m_kids_assist->update(frame);
+    if (frame.active && (out.steer != frame.steer || out.accel != frame.accel ||
+        out.brake != frame.brake || out.fire != frame.fire || out.rescue))
+        world->markKidsAssistanceUsed();
+    controls.setSteer(out.steer);
+    controls.setAccel(out.accel);
+    controls.setBrake(out.brake);
+    controls.setFire(out.fire);
+    if (out.brake)
+        controls.setNitro(false);
+    else if (frame.active && out.accel > 0.0f && m_prev_nitro)
+        // The kids layout has no manual throttle. Use the effective assisted
+        // throttle to honor a held nitro key while the kart is accelerating.
+        controls.setNitro(true);
+    if (out.rescue)
+        RescueAnimation::create(m_kart, /*is_auto_rescue*/true);
+}
 
 //-----------------------------------------------------------------------------
 /** Called when a kart hits or uses a zipper.

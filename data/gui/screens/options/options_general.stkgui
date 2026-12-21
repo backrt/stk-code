@@ -29,7 +29,7 @@
             <spacer width="2%" height="100%"/>
 
             <div width="100%" height="100%" layout="vertical-row" >
-                <box width="78%" height="62%" layout="vertical-row">
+                <box width="78%" height="53%" layout="vertical-row">
 
                     <spacer width="5" height="2%"/>
 
@@ -83,7 +83,7 @@
 
                 <spacer width="5" height="2%"/>
 
-                <box width="78%" height="36%" layout="vertical-row">
+                <box width="78%" height="45%" layout="vertical-row">
 
                    <spacer width="5" height="2%"/>
 
@@ -98,9 +98,22 @@
                    </div>
 
                    <spacer width="5" height="3%"/>
+                   <div layout="horizontal-row" width="100%" height="fit">
+                       <checkbox id="kids-driving-assistance"/>
+                       <spacer width="1%" height="100%"/>
+                       <label height="100%" I18N="In the general settings" text="Kids driving assistance" word_wrap="true"/>
+                   </div>
+                   <div layout="horizontal-row" width="100%" height="fit">
+                       <checkbox id="kids-auto-items"/>
+                       <spacer width="1%" height="100%"/>
+                       <label height="100%" I18N="In the general settings" text="Automatically use items in kids mode" word_wrap="true"/>
+                   </div>
+                   <spacer width="5" height="3%"/>
                    <div width="100%" height="fit" layout="horizontal-row" >
                        <spacer width="1%" height="100%"/>
                        <button id="assets_settings" text="Uninstall full game assets"/>
+                       <spacer width="2%" height="100%"/>
+                       <button id="lan_controller" I18N="In the general settings" text="Use phone as controller"/>
                    </div>
                    <spacer width="5" height="3%"/>
                </box>

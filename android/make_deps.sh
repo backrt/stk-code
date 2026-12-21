@@ -1,5 +1,6 @@
 #!/bin/sh
 # Tested with NDK 28.1.13356709
+set -e
 
 export DIRNAME=$(realpath "$(dirname "$0")")
 
@@ -25,7 +26,7 @@ check_error()
 {
     if [ $? -gt 0 ]; then
         echo "Error ocurred."
-        exit
+        exit 1
     fi
 }
 
@@ -51,12 +52,13 @@ if [ ! -d "$NDK_PATH" ]; then
     echo "Error: Couldn't find $NDK_PATH directory. Please create a symlink" \
          "to your Android NDK installation in the $NDK_PATH_DEFAULT or set"  \
          "proper path in the NDK_PATH variable"
-    exit
+    exit 1
 fi
 
 export NDK_TOOLCHAIN_PATH="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
 export NDK_SYSROOT="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
 export PATH="$NDK_TOOLCHAIN_PATH:$PATH"
+jobs=${STK_BUILD_JOBS:-$(($(nproc) + 1))}
 
 build_deps()
 {
@@ -83,7 +85,7 @@ build_deps()
     else
         echo "Unknown architecture: $1. Possible values are:"\
              "all, armv7, aarch64, x86, x86_64"
-        exit
+        exit 1
     fi
 
     # Zlib
@@ -95,7 +97,7 @@ build_deps()
         cd "$DIRNAME/deps-$ARCH_OPTION/zlib"
         cmake . -DCMAKE_TOOLCHAIN_FILE=../../../cmake/Toolchain-android.cmake \
                 -DHOST=$HOST -DARCH=$ARCH -DCMAKE_C_FLAGS=" -Wl,--undefined-version -fpic -O3 -g" &&
-        make -j $(($(nproc) + 1))
+        make -j "$jobs"
         check_error
         touch "$DIRNAME/deps-$ARCH_OPTION/zlib.stamp"
     fi
@@ -115,7 +117,7 @@ build_deps()
                 -DZLIB_INCLUDE_DIR="$DIRNAME/deps-$ARCH_OPTION/zlib/"         \
                 -DM_LIBRARY="$MLIBRARY"                                       \
                 -DPNG_TESTS=0 -DCMAKE_C_FLAGS="-fpic -O3 -g" &&
-        make -j $(($(nproc) + 1))
+        make -j "$jobs"
         check_error
         touch "$DIRNAME/deps-$ARCH_OPTION/libpng.stamp"
     fi
@@ -135,7 +137,7 @@ build_deps()
                  -DFT_WITH_HARFBUZZ=OFF -DFT_WITH_BZIP2=OFF                    \
                  -DFT_WITH_BROTLI=OFF -DFT_WITH_ZLIB=ON -DFT_WITH_PNG=ON       \
                  -DCMAKE_C_FLAGS="-fpic -O3 -g" &&
-        make -j $(($(nproc) + 1))
+        make -j "$jobs"
         check_error
         # We need to rebuild freetype after harfbuzz is compiled
         touch "$DIRNAME/deps-$ARCH_OPTION/freetype_bootstrap.stamp"
@@ -155,7 +157,7 @@ build_deps()
                  -DHB_HAVE_GLIB=OFF -DHB_HAVE_GOBJECT=OFF -DHB_HAVE_ICU=OFF       \
                  -DHB_HAVE_FREETYPE=ON -DHB_BUILD_SUBSET=OFF                      \
                  -DCMAKE_C_FLAGS="-fpic -O3 -g" -DCMAKE_CXX_FLAGS="-std=gnu++0x -fpic -O3 -g" &&
-        make -j $(($(nproc) + 1))
+        make -j "$jobs"
         check_error
         mkdir -p "$DIRNAME/deps-$ARCH_OPTION/harfbuzz/include/harfbuzz"
         cp $DIRNAME/deps-$ARCH_OPTION/harfbuzz/src/*.h "$DIRNAME/deps-$ARCH_OPTION/harfbuzz/include/harfbuzz"
@@ -178,7 +180,7 @@ build_deps()
                  -DFT_WITH_HARFBUZZ=ON -DFT_WITH_BZIP2=OFF                     \
                  -DFT_WITH_BROTLI=OFF -DFT_WITH_ZLIB=ON -DFT_WITH_PNG=ON       \
                  -DCMAKE_C_FLAGS="-fpic -O3 -g" &&
-        make -j $(($(nproc) + 1))
+        make -j "$jobs"
         check_error
         touch "$DIRNAME/deps-$ARCH_OPTION/freetype.stamp"
     fi
@@ -196,7 +198,7 @@ build_deps()
                 -DOPENSL_INCLUDE_DIR="$NDK_SYSROOT/usr/include/SLES/"           \
                 -DOPENSL_ANDROID_INCLUDE_DIR="$NDK_SYSROOT/usr/include/SLES/"   \
                 -DCMAKE_C_FLAGS="-fpic -O3 -g" -DCMAKE_CXX_FLAGS="-fpic -O3 -g" &&
-        make -j $(($(nproc) + 1))
+        make -j "$jobs"
         check_error
         touch "$DIRNAME/deps-$ARCH_OPTION/openal.stamp"
     fi
@@ -215,7 +217,7 @@ build_deps()
                 -DHOST=$HOST -DARCH=$ARCH -DBUILD_SHARED_LIBS=OFF             \
                 -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF                    \
                 -DCMAKE_C_FLAGS="-fpic -O3 -g" &&
-        make -j $(($(nproc) + 1))
+        make -j "$jobs"
         check_error
         touch "$DIRNAME/deps-$ARCH_OPTION/mbedtls.stamp"
     fi
@@ -241,7 +243,7 @@ build_deps()
                 -DCURL_USE_GSSAPI=OFF -DUSE_NGHTTP2=OFF -DUSE_QUICHE=OFF      \
                 -DHTTP_ONLY=ON -DCURL_CA_BUNDLE=none -DCURL_CA_PATH=none      \
                 -DENABLE_THREADED_RESOLVER=ON -DCMAKE_C_FLAGS="-fpic -O3 -g" &&
-        make -j $(($(nproc) + 1))
+        make -j "$jobs"
         check_error
         touch "$DIRNAME/deps-$ARCH_OPTION/curl.stamp"
     fi
@@ -255,7 +257,7 @@ build_deps()
         cd "$DIRNAME/deps-$ARCH_OPTION/libjpeg"
         cmake . -DCMAKE_TOOLCHAIN_FILE=../../../cmake/Toolchain-android.cmake \
                 -DHOST=$HOST -DARCH=$ARCH -DCMAKE_C_FLAGS="-fpic -O3 -g" &&
-        make -j $(($(nproc) + 1))
+        make -j "$jobs"
         check_error
         touch "$DIRNAME/deps-$ARCH_OPTION/libjpeg.stamp"
     fi
@@ -269,7 +271,7 @@ build_deps()
         cd "$DIRNAME/deps-$ARCH_OPTION/libogg"
         cmake . -DCMAKE_TOOLCHAIN_FILE=../../../cmake/Toolchain-android.cmake \
                 -DHOST=$HOST -DARCH=$ARCH -DCMAKE_C_FLAGS="-fpic -O3 -g" &&
-        make -j $(($(nproc) + 1))
+        make -j "$jobs"
         check_error
         touch "$DIRNAME/deps-$ARCH_OPTION/libogg.stamp"
     fi
@@ -285,7 +287,7 @@ build_deps()
                 -DHOST=$HOST -DARCH=$ARCH -DCMAKE_C_FLAGS="-fpic -O3 -g"      \
                 -DOGG_LIBRARY="$DIRNAME/deps-$ARCH_OPTION/libogg/libogg.a"    \
                 -DOGG_INCLUDE_DIR="$DIRNAME/deps-$ARCH_OPTION/libogg/include" &&
-        make -j $(($(nproc) + 1))
+        make -j "$jobs"
         check_error
         touch "$DIRNAME/deps-$ARCH_OPTION/libvorbis.stamp"
     fi
@@ -299,7 +301,15 @@ build_deps()
         cd "$DIRNAME/deps-$ARCH_OPTION/shaderc"
         
         if [ ! -f "$DIRNAME/deps-$ARCH_OPTION/shaderc-deps.stamp" ]; then
-            ./utils/git-sync-deps
+            if [ ! -f third_party/glslang/CMakeLists.txt ] ||
+               [ ! -f third_party/spirv-tools/CMakeLists.txt ] ||
+               [ ! -f third_party/spirv-headers/CMakeLists.txt ]; then
+                if [ "${OFFLINE:-0}" = "1" ]; then
+                    echo "Incomplete shaderc sources for offline build." >&2
+                    exit 1
+                fi
+                ./utils/git-sync-deps
+            fi
             check_error
             touch "$DIRNAME/deps-$ARCH_OPTION/shaderc-deps.stamp"
         fi
@@ -313,7 +323,7 @@ build_deps()
                 -DSKIP_SPIRV_TOOLS_INSTALL=1 -DSPIRV_SKIP_TESTS=1              \
                 -DSPIRV_SKIP_EXECUTABLES=1 -DENABLE_GLSLANG_BINARIES=0         \
                 -DENABLE_CTEST=0 &&
-        make -j $(($(nproc) + 1))
+        make -j "$jobs"
         # Strip debug symbol to make app bundle smaller
         llvm-strip --strip-debug "$DIRNAME/deps-$ARCH_OPTION/shaderc/libshaderc/libshaderc_combined.a"
         check_error
@@ -337,7 +347,7 @@ build_deps()
                     -DHOST=$HOST -DARCH=$ARCH -DCMAKE_C_FLAGS="-fpic -O3 -g"      \
                     -DCMAKE_CXX_FLAGS="-fpic -O3 -g"
         fi
-        make -j $(($(nproc) + 1))
+        make -j "$jobs"
         check_error
         touch "$DIRNAME/deps-$ARCH_OPTION/libsquish.stamp"
     fi
@@ -371,7 +381,7 @@ build_deps()
                     -DCMAKE_CXX_FLAGS="-fpic -O3 -g"                              \
                     -DASTCENC_ISA_SSE41=ON -DASTCENC_INVARIANCE=OFF -DASTCENC_CLI=OFF
         fi
-        make -j $(($(nproc) + 1))
+        make -j "$jobs"
         check_error
         touch "$DIRNAME/deps-$ARCH_OPTION/astc-encoder.stamp"
     fi
@@ -382,15 +392,22 @@ build_deps()
             echo "Compiling $ARCH_OPTION libadrenotools"
             mkdir -p "$DIRNAME/deps-$ARCH_OPTION/libadrenotools"
             mkdir -p "$DIRNAME/mesa/arm64-v8a"
-            git clone "$DIRNAME/../lib/libadrenotools" "$DIRNAME/deps-$ARCH_OPTION/libadrenotools"
-
+            cp -a "$DIRNAME/../lib/libadrenotools/." "$DIRNAME/deps-$ARCH_OPTION/libadrenotools"
             cd "$DIRNAME/deps-$ARCH_OPTION/libadrenotools"
-            git submodule update --init
+            if [ ! -f lib/linkernsbypass/CMakeLists.txt ]; then
+                if [ -e .git ]; then
+                    git submodule update --init -- lib/linkernsbypass
+                else
+                    echo "Missing libadrenotools/lib/linkernsbypass sources." >&2
+                    exit 1
+                fi
+            fi
             cmake . -DCMAKE_TOOLCHAIN_FILE=../../../cmake/Toolchain-android.cmake \
+                    -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a                         \
                     -DHOST=$HOST -DARCH=$ARCH -DCMAKE_C_FLAGS="-fpic -O3 -g"      \
                     -DCMAKE_CXX_FLAGS="-fpic -O3 -g"                              \
                     -DCMAKE_SHARED_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
-            make -j $(($(nproc) + 1))
+            make -j "$jobs"
             check_error
             cp "$DIRNAME/deps-$ARCH_OPTION/libadrenotools/src/hook/libhook_impl.so" "$DIRNAME/mesa/arm64-v8a"
             cp "$DIRNAME/deps-$ARCH_OPTION/libadrenotools/src/hook/libmain_hook.so" "$DIRNAME/mesa/arm64-v8a"
@@ -401,6 +418,10 @@ build_deps()
             echo "Compiling $ARCH_OPTION mesa"
             mkdir -p "$DIRNAME/deps-$ARCH_OPTION/mesa"
             cp -a -f "$DIRNAME/../lib/mesa/"* "$DIRNAME/deps-$ARCH_OPTION/mesa"
+            if [ -n "${STK_MESON_PACKAGE_CACHE:-}" ]; then
+                mkdir -p "$STK_MESON_PACKAGE_CACHE"
+                export MESON_PACKAGE_CACHE_DIR="$STK_MESON_PACKAGE_CACHE"
+            fi
 
             cd "$DIRNAME/deps-$ARCH_OPTION/mesa"
             cat > crossfile <<EOF
@@ -434,6 +455,7 @@ EOF
             sed -i 's/dep_libxml2 = dependency(.*/dep_libxml2 = null_dep/' src/freedreno/meson.build
             sed -i 's/#elif DETECT_OS_ANDROID && !defined(__cplusplus)/#elif 0/' src/util/perf/cpu_trace.h
             meson setup build --cross-file crossfile \
+                --wrap-mode "${STK_MESON_WRAP_MODE:-default}" \
                 -Dbuildtype=release \
                 -Dplatforms=android \
                 -Dplatform-sdk-version=26 \

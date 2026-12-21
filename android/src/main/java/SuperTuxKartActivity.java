@@ -3,6 +3,9 @@ package org.supertuxkart.stk_dbg;
 import org.supertuxkart.stk_dbg.STKEditText;
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDL;
+import org.stk.controller.LanControllerDialog;
+import org.stk.controller.LanControllerServer;
+import org.stk.controller.LanInputBridge;
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -25,12 +28,14 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.Process;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Display;
 import android.view.DisplayCutout;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.inputmethod.InputMethodManager;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
@@ -49,8 +54,15 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.util.DisplayMetrics;
+import android.util.Log;
+import android.util.SparseBooleanArray;
+import android.util.SparseIntArray;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.net.Inet4Address;
+import java.util.EnumSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Set;
 
@@ -73,6 +85,28 @@ public class SuperTuxKartActivity extends SDLActivity
     private float m_right_padding;
     private AtomicInteger m_keyboard_height;
     private AtomicInteger m_moved_height;
+    private boolean m_android_tv;
+    private boolean m_lan_enabled;
+    private boolean m_lan_resumed;
+    private int m_lan_generation;
+    private LanControllerServer m_lan_server;
+    private LanControllerDialog m_lan_dialog;
+    private byte[] m_lan_approved_page;
+    private byte[] m_lan_play_page;
+    private final Handler m_lan_handler = new Handler(Looper.getMainLooper());
+    private final SparseBooleanArray m_remote_keys = new SparseBooleanArray();
+    private final SparseIntArray m_lan_keys = new SparseIntArray();
+    private final EnumSet<LanInputBridge.Command> m_lan_commands =
+        EnumSet.noneOf(LanInputBridge.Command.class);
+    private final Runnable m_lan_refresh = new Runnable()
+    {
+        @Override public void run()
+        {
+            refreshLanController();
+            if (m_lan_resumed && m_lan_dialog != null)
+                m_lan_handler.postDelayed(this, 2000);
+        }
+    };
     // ------------------------------------------------------------------------
     public native static void debugMsg(String msg);
     // ------------------------------------------------------------------------
@@ -191,6 +225,7 @@ public class SuperTuxKartActivity extends SDLActivity
     public void onCreate(Bundle instance)
     {
         super.onCreate(instance);
+        m_android_tv = !mBrokenLibraries && SDLActivity.isAndroidTV();
         m_keyboard_height = new AtomicInteger();
         m_moved_height = new AtomicInteger();
         m_progress_dialog = null;
@@ -281,12 +316,300 @@ public class SuperTuxKartActivity extends SDLActivity
     }
     // ------------------------------------------------------------------------
     @Override
+    public void onResume()
+    {
+        super.onResume();
+        m_lan_resumed = true;
+        if (m_lan_enabled)
+            refreshLanController();
+    }
+    // ------------------------------------------------------------------------
+    @Override
     public void onPause()
     {
+        stopLanController();
         super.onPause();
         hideKeyboardNative(false/*clear_text*/);
         if (SDLActivity.mSDLThread != null)
             pauseRenderingJNI();
+    }
+    // ------------------------------------------------------------------------
+    @Override
+    protected void onDestroy()
+    {
+        stopLanController();
+        super.onDestroy();
+    }
+    // ------------------------------------------------------------------------
+    private void stopLanController()
+    {
+        m_lan_resumed = false;
+        m_lan_handler.removeCallbacksAndMessages(null);
+        closeLanServer();
+        if (m_lan_dialog != null)
+            m_lan_dialog.dismiss();
+        clearTvKeyboard();
+    }
+    // ------------------------------------------------------------------------
+    private void closeLanServer()
+    {
+        if (m_lan_server != null)
+        {
+            m_lan_generation++;
+            m_lan_server.close();
+            m_lan_server = null;
+        }
+        releaseLanKeys();
+    }
+    // ------------------------------------------------------------------------
+    /** Called by STK's general options screen via JNI. */
+    public void showLanControllerDialog()
+    {
+        runOnUiThread(() ->
+        {
+            if (m_lan_resumed && canHandleTvKeys() && m_lan_dialog == null)
+            {
+                m_lan_enabled = true;
+                clearTvKeyboard();
+                LanControllerDialog dialog = new LanControllerDialog(this);
+                m_lan_dialog = dialog;
+                dialog.setOnDismissListener(ignored ->
+                {
+                    if (m_lan_dialog == dialog)
+                    {
+                        m_lan_dialog = null;
+                        m_lan_handler.removeCallbacks(m_lan_refresh);
+                    }
+                });
+                m_lan_refresh.run();
+                dialog.show();
+            }
+        });
+    }
+    // ------------------------------------------------------------------------
+    private byte[] readLanResource(int id) throws IOException
+    {
+        try (InputStream in = getResources().openRawResource(id);
+             ByteArrayOutputStream out = new ByteArrayOutputStream())
+        {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = in.read(buffer)) != -1)
+                out.write(buffer, 0, count);
+            return out.toByteArray();
+        }
+    }
+    // ------------------------------------------------------------------------
+    private void refreshLanController()
+    {
+        if (!m_lan_enabled || !m_lan_resumed) return;
+        boolean noNetwork = false;
+        try
+        {
+            Inet4Address address = LanControllerServer.findLanAddress();
+            noNetwork = address == null;
+            if (m_lan_server != null && (m_lan_server.isClosed() ||
+                !m_lan_server.address().equals(address)))
+                closeLanServer();
+            if (address != null && m_lan_server == null)
+            {
+                if (m_lan_play_page == null)
+                {
+                    m_lan_approved_page = readLanResource(R.raw.tv_controller);
+                    m_lan_play_page = LanControllerServer.makePlayPage(m_lan_approved_page,
+                        readLanResource(R.raw.tv_controller_transport));
+                }
+                final int generation = ++m_lan_generation;
+                m_lan_server = new LanControllerServer(address, m_lan_approved_page,
+                    m_lan_play_page, new LanInputBridge.Listener()
+                    {
+                        @Override public void onInput(LanInputBridge.Command command, boolean down)
+                        {
+                            m_lan_handler.post(() ->
+                            {
+                                if (m_lan_resumed && m_lan_generation == generation)
+                                    handleLanKey(command, down);
+                            });
+                        }
+
+                        @Override public void onConnectionsChanged(int count)
+                        {
+                            m_lan_handler.post(() ->
+                            {
+                                if (m_lan_generation == generation)
+                                    updateLanDialog(false);
+                            });
+                        }
+                    });
+            }
+        }
+        catch (IOException e)
+        {
+            Log.w("STK", "LAN controller could not start", e);
+        }
+        updateLanDialog(noNetwork);
+    }
+    // ------------------------------------------------------------------------
+    private void updateLanDialog(boolean noNetwork)
+    {
+        if (m_lan_dialog == null) return;
+        LanControllerServer server = m_lan_server;
+        String url = server == null ? null :
+            "http://" + server.address().getHostAddress() + ":" + server.port() + "/play";
+        m_lan_dialog.update(url, server == null ? 0 : server.connectionCount(), noNetwork);
+    }
+    // ------------------------------------------------------------------------
+    private void handleLanKey(LanInputBridge.Command command, boolean down)
+    {
+        if (m_lan_dialog != null && m_lan_dialog.isShowing())
+        {
+            if (down && (command == LanInputBridge.Command.DPAD_OK ||
+                         command == LanInputBridge.Command.BACK))
+                m_lan_dialog.dismiss();
+            return;
+        }
+        if (down && (!canHandleTvKeys() || !hasWindowFocus())) return;
+        if (down ? !m_lan_commands.add(command) : !m_lan_commands.remove(command)) return;
+
+        int key = lanKeyCode(command);
+        int count = m_lan_keys.get(key);
+        if (down)
+        {
+            m_lan_keys.put(key, count + 1);
+            if (count == 0 && !m_remote_keys.get(key))
+                SDLActivity.onNativeKeyDown(key);
+        }
+        else if (count == 1)
+        {
+            m_lan_keys.delete(key);
+            if (!m_remote_keys.get(key))
+                SDLActivity.onNativeKeyUp(key);
+        }
+        else
+            m_lan_keys.put(key, count - 1);
+    }
+    // ------------------------------------------------------------------------
+    private static int lanKeyCode(LanInputBridge.Command command)
+    {
+        switch (command)
+        {
+        case STEER_LEFT: case DPAD_LEFT: return KeyEvent.KEYCODE_DPAD_LEFT;
+        case STEER_RIGHT: case DPAD_RIGHT: return KeyEvent.KEYCODE_DPAD_RIGHT;
+        case ACCEL: case DPAD_UP: return KeyEvent.KEYCODE_DPAD_UP;
+        case BRAKE: case DPAD_DOWN: return KeyEvent.KEYCODE_DPAD_DOWN;
+        case FIRE: case DPAD_OK: return KeyEvent.KEYCODE_ENTER;
+        case NITRO: return KeyEvent.KEYCODE_N;
+        case DRIFT: return KeyEvent.KEYCODE_V;
+        case RESCUE: return KeyEvent.KEYCODE_DEL;
+        case PAUSE: return KeyEvent.KEYCODE_ESCAPE;
+        case BACK: return KeyEvent.KEYCODE_BACK;
+        case LOOK_BACK: return KeyEvent.KEYCODE_B;
+        default: throw new AssertionError(command);
+        }
+    }
+    // ------------------------------------------------------------------------
+    private void releaseLanKeys()
+    {
+        for (int i = 0; i < m_lan_keys.size(); i++)
+        {
+            int key = m_lan_keys.keyAt(i);
+            if (!m_remote_keys.get(key)) SDLActivity.onNativeKeyUp(key);
+        }
+        m_lan_keys.clear();
+        m_lan_commands.clear();
+    }
+    // ------------------------------------------------------------------------
+    private void clearTvKeyboard()
+    {
+        releaseLanKeys();
+        for (int i = 0; i < m_remote_keys.size(); i++)
+            SDLActivity.onNativeKeyUp(m_remote_keys.keyAt(i));
+        m_remote_keys.clear();
+    }
+    // ------------------------------------------------------------------------
+    private boolean canHandleTvKeys()
+    {
+        return m_android_tv && mSDLThread != null && !isFinishing() &&
+            (m_stk_edittext == null || !m_stk_edittext.hasFocus()) &&
+            !SDLActivity.isScreenKeyboardShown();
+    }
+    // ------------------------------------------------------------------------
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event)
+    {
+        // SDL treats DPAD-only devices as joysticks as well. Route their
+        // remote keys through SDL's keyboard JNI, leaving gamepads to SDL.
+        InputDevice device = event.getDevice();
+        int sources = event.getSource() | (device == null ? 0 : device.getSources());
+        if (!canHandleTvKeys() ||
+            (sources & InputDevice.SOURCE_CLASS_JOYSTICK) != 0 ||
+            (sources & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            (sources & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE)
+        {
+            return super.dispatchKeyEvent(event);
+        }
+
+        int key = event.getKeyCode();
+        switch (key)
+        {
+        case KeyEvent.KEYCODE_MENU:
+        case KeyEvent.KEYCODE_INFO:
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled())
+                showLanControllerDialog();
+            return true;
+        case KeyEvent.KEYCODE_DPAD_CENTER:
+            key = KeyEvent.KEYCODE_ENTER;
+            break;
+        case KeyEvent.KEYCODE_DPAD_UP:
+        case KeyEvent.KEYCODE_DPAD_DOWN:
+        case KeyEvent.KEYCODE_DPAD_LEFT:
+        case KeyEvent.KEYCODE_DPAD_RIGHT:
+        case KeyEvent.KEYCODE_ENTER:
+        case KeyEvent.KEYCODE_SPACE:
+        case KeyEvent.KEYCODE_BACK:
+        case KeyEvent.KEYCODE_ESCAPE:
+            break;
+        default:
+            return super.dispatchKeyEvent(event);
+        }
+
+        if (event.getAction() == KeyEvent.ACTION_DOWN)
+        {
+            boolean navigation = key == KeyEvent.KEYCODE_DPAD_UP ||
+                key == KeyEvent.KEYCODE_DPAD_DOWN ||
+                key == KeyEvent.KEYCODE_DPAD_LEFT ||
+                key == KeyEvent.KEYCODE_DPAD_RIGHT;
+            if (navigation || event.getRepeatCount() == 0)
+            {
+                m_remote_keys.put(key, true);
+                SDLActivity.onNativeKeyDown(key);
+            }
+            return true;
+        }
+        if (event.getAction() == KeyEvent.ACTION_UP)
+        {
+            m_remote_keys.delete(key);
+            if (m_lan_keys.get(key) == 0)
+                SDLActivity.onNativeKeyUp(key);
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+    // ------------------------------------------------------------------------
+    @Override
+    public void onBackPressed()
+    {
+        if (canHandleTvKeys())
+        {
+            SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_BACK);
+            if (m_lan_keys.get(KeyEvent.KEYCODE_BACK) == 0 &&
+                !m_remote_keys.get(KeyEvent.KEYCODE_BACK))
+                SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_BACK);
+        }
+        else
+        {
+            super.onBackPressed();
+        }
     }
     // ------------------------------------------------------------------------
     /* SDL manually dlopen main to allow unload after main thread exit. */

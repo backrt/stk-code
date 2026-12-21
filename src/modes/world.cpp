@@ -349,6 +349,7 @@ void World::initTeamArrows(AbstractKart* k)
 void World::reset(bool restart)
 {
     RewindManager::get()->reset();
+    m_kids_assistance_used = false;
 
     // If m_saved_race_gui is set, it means that the restart was done
     // when the race result gui was being shown. In this case restore the
@@ -1287,7 +1288,7 @@ Highscores* World::getGPHighscores() const
  */
 void World::updateHighscores(int* best_highscore_rank)
 {
-    if(!m_use_highscores) return;
+    if (!m_use_highscores || m_kids_assistance_used) return;
 
     // Add times to highscore list. First compute the order of karts,
     // so that the timing of the fastest kart is added first (otherwise

@@ -47,6 +47,7 @@
 
 #ifdef ANDROID
 #include <jni.h>
+#include "io/assets_android.hpp"
 #include "utils/utf8/unchecked.h"
 #include "SDL_system.h"
 #elif defined(MOBILE_STK)
@@ -353,6 +354,22 @@ Translations::Translations() //: m_dictionary_manager("UTF-16")
     }
     */
 
+#ifdef ANDROID
+    const bool lean_profile =
+        !file_manager->getAsset(AssetsAndroid::LEAN_PROFILE_MARKER).empty();
+    if (lean_profile)
+    {
+        const std::string saved_language = UserConfigParams::m_language.c_str();
+        if (saved_language != "system" &&
+            std::find(g_language_list.begin(), g_language_list.end(),
+                      saved_language) == g_language_list.end())
+        {
+            UserConfigParams::m_language = "system";
+            unsetenv("LANGUAGE");
+        }
+    }
+#endif
+
     const char *p_language = getenv("LANGUAGE");
 
     std::string language;
@@ -492,6 +509,26 @@ end:
         }   // neither LANGUAGE nor LANG defined
 
     }
+
+#ifdef ANDROID
+    if (lean_profile)
+    {
+        // Keep the country/name lookups on the same locale as the UI strings.
+        const auto preferred_languages = StringUtils::split(language, ':');
+        language = "en";
+        for (const auto& preferred : preferred_languages)
+        {
+            const auto locale = tinygettext::Language::from_env(preferred);
+            if (locale.get_language() == "zh")
+            {
+                language = "zh_CN";
+                break;
+            }
+            if (locale.get_language() == "en")
+                break;
+        }
+    }
+#endif
 
     if (language != "")
     {

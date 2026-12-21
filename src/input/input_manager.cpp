@@ -37,6 +37,7 @@
 #include "input/wiimote_manager.hpp"
 #include "karts/abstract_kart.hpp"
 #include "karts/controller/controller.hpp"
+#include "karts/controller/local_player_controller.hpp"
 #include "modes/demo_world.hpp"
 #include "modes/world.hpp"
 #include "network/network_config.hpp"
@@ -814,6 +815,10 @@ void InputManager::dispatchInput(Input::InputType type, int deviceID,
             }
 
             Controller* controller = pk->getController();
+        auto* local = dynamic_cast<LocalPlayerController*>(controller);
+        if (local && !local->acceptKidsInputDevice(
+                action, type == Input::IT_KEYBOARD, abs(value)))
+            return;
             if (controller != NULL) controller->action(action, abs(value));
 #ifdef MOBILE_STK
             if (type == Input::IT_STICKBUTTON || type == Input::IT_STICKMOTION)

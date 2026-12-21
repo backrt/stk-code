@@ -29,6 +29,7 @@
 #include "input/wiimote_manager.hpp"
 #include "io/file_manager.hpp"
 #include "states_screens/kart_selection.hpp"
+#include "states_screens/race_result_gui.hpp"
 #include "states_screens/state_manager.hpp"
 #include "utils/file_utils.hpp"
 #include "utils/log.hpp"
@@ -395,6 +396,8 @@ bool DeviceManager::translateInput( Input::InputType type,
     }
 
     InputDevice *device = NULL;
+    const bool race_result = mode == InputManager::MENU &&
+        dynamic_cast<RaceResultGUI*>(GUIEngine::getCurrentScreen()) != nullptr;
 
     // If the input event matches a bind on an input device, get a pointer to the device
     switch (type)
@@ -403,13 +406,13 @@ bool DeviceManager::translateInput( Input::InputType type,
             device = mapKeyboardInput(button_id, mode, player, action);
             // If the action is not recognised, check if it's a fire key
             // that should be mapped to select
-            if(!device && m_map_fire_to_select)
+            if (!device && (m_map_fire_to_select || race_result))
             {
                 PlayerAction fire_action = PA_BEFORE_FIRST;
                 device = mapKeyboardInput(button_id, InputManager::INGAME, player,
                                           &fire_action);
                 if (device && fire_action == PA_FIRE)
-                    *action = PA_MENU_SELECT;
+                    *action = race_result ? PA_FIRE : PA_MENU_SELECT;
                 else
                     device = NULL;
             }
@@ -418,13 +421,13 @@ bool DeviceManager::translateInput( Input::InputType type,
         case Input::IT_STICKMOTION:
             device = mapGamepadInput(type, device_id, button_id, axis_dir, value,
                                      mode, player, action);
-            if(!device && m_map_fire_to_select)
+            if (!device && (m_map_fire_to_select || race_result))
             {
                 PlayerAction fire_action = PA_BEFORE_FIRST;
                 device = mapGamepadInput(type, device_id, button_id, axis_dir, value,
                                          InputManager::INGAME, player, &fire_action);
                 if (device && fire_action == PA_FIRE)
-                    *action = PA_MENU_SELECT;
+                    *action = race_result ? PA_FIRE : PA_MENU_SELECT;
                 else
                     device = NULL;
             }

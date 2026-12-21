@@ -1073,12 +1073,11 @@ bool RaceResultGUI::onEscapePressed()
 GUIEngine::EventPropagation RaceResultGUI::filterActions(PlayerAction action,
     int deviceID, const unsigned int value, Input::InputType type, int playerId)
 {
-    if (action != PA_FIRE) return GUIEngine::EVENT_LET;
-
-    // If the buttons are already visible, let the event go through since
-    // it will be triggering eventCallback where this is handles.
-
-    if (m_animation_state == RR_WAIT_TILL_END) return GUIEngine::EVENT_LET;
+    if ((action != PA_FIRE && action != PA_MENU_SELECT) ||
+        value <= Input::MAX_VALUE * 2 / 3 ||
+        m_animation_state == RR_WAIT_TILL_END ||
+        m_animation_state == RR_WAITING_GP_RESULT)
+        return GUIEngine::EVENT_LET;
 
     nextPhase();
     return GUIEngine::EVENT_BLOCK;

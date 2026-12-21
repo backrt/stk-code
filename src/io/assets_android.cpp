@@ -210,6 +210,26 @@ void AssetsAndroid::init()
                   "extracting assets...");
     }
 
+    // TV builds can change the asset profile or add GUI overlays without a
+    // STK_VERSION bump. Refresh extracted data while keeping the existing home.
+    if (!needs_extract_data)
+    {
+        const char* const markers[] = { LEAN_PROFILE_MARKER, "stk-tv-lan-controller" };
+        for (const char* name : markers)
+        {
+            const std::string relative = std::string("data/") + name;
+            SDL_RWops* marker = SDL_RWFromFile(relative.c_str(), "r");
+            const bool in_apk = marker != nullptr;
+            if (marker)
+                SDL_RWclose(marker);
+            if (in_apk != m_file_manager->fileExists(m_stk_dir + "/" + relative))
+            {
+                needs_extract_data = true;
+                break;
+            }
+        }
+    }
+
     if (!m_file_manager->checkAndCreateDirectoryP(m_stk_dir + "/home"))
     {
         Log::warn("AssetsAndroid", "Couldn't create home directory");
