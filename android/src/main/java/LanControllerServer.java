@@ -42,6 +42,7 @@ public final class LanControllerServer implements Closeable {
     private static final int MAX_HTTP = 8192;
     private static final int MAX_MESSAGE = 1024;
     private static final int READ_TIMEOUT_MS = 1000;
+    private static final int STATE_POLL_MS = 80;
     private static final long PING_INTERVAL = TimeUnit.SECONDS.toNanos(2);
     private static final long PEER_TIMEOUT = TimeUnit.SECONDS.toNanos(7);
     private static final String WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -49,9 +50,9 @@ public final class LanControllerServer implements Closeable {
     private static final Pattern HEADER_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
     private static final Pattern WS_KEY = Pattern.compile("[A-Za-z0-9+/]{21}[AQgw]==");
     private static final Pattern INPUT_FIELD = Pattern.compile(
-            "\\s*\"(v|cmd|down)\"\\s*:\\s*(1|\"[a-z_]+\"|true|false)\\s*([,}])");
-    private static final Pattern APP_PING = Pattern.compile("\\{\\s*\"ping\"\\s*:\\s*(0|[1-9][0-9]{0,15})\\s*}");
-    private static final Pattern RELEASE = Pattern.compile("\\{\\s*\"release\"\\s*:\\s*true\\s*}");
+            "\\s*\"(v|cmd|down)\"\\s*:\\s*(1|\"[a-z_]+\"|true|false)\\s*([,\\}])");
+    private static final Pattern APP_PING = Pattern.compile("\\{\\s*\"ping\"\\s*:\\s*(0|[1-9][0-9]{0,15})\\s*\\}");
+    private static final Pattern RELEASE = Pattern.compile("\\{\\s*\"release\"\\s*:\\s*true\\s*\\}");
 
     private final ServerSocket listener;
     private final ExecutorService workers = Executors.newFixedThreadPool(MAX_PEERS);
@@ -60,6 +61,7 @@ public final class LanControllerServer implements Closeable {
     private final byte[] approvedPage;
     private final byte[] playPage;
     private volatile boolean closed;
+    private volatile boolean racing;
 
     public static byte[] makePlayPage(byte[] approvedPage, byte[] transport) {
         String html = new String(approvedPage, StandardCharsets.UTF_8);
@@ -106,6 +108,11 @@ public final class LanControllerServer implements Closeable {
         this(address, 8765, 8775, approvedPage, playPage, inputListener);
     }
 
+    public LanControllerServer(InetAddress address, byte[] approvedPage, byte[] playPage,
+                               LanInputBridge.Listener inputListener, boolean racing) throws IOException {
+        this(bind(address, 8765, 8775), approvedPage, playPage, inputListener, racing);
+    }
+
     LanControllerServer(InetAddress address, int firstPort, int lastPort, byte[] approvedPage,
                         byte[] playPage, LanInputBridge.Listener inputListener) throws IOException {
         this(bind(address, firstPort, lastPort), approvedPage, playPage, inputListener);
@@ -113,9 +120,15 @@ public final class LanControllerServer implements Closeable {
 
     LanControllerServer(ServerSocket listener, byte[] approvedPage, byte[] playPage,
                         LanInputBridge.Listener inputListener) {
+        this(listener, approvedPage, playPage, inputListener, false);
+    }
+
+    private LanControllerServer(ServerSocket listener, byte[] approvedPage, byte[] playPage,
+                                LanInputBridge.Listener inputListener, boolean racing) {
         this.listener = listener;
         this.approvedPage = approvedPage.clone();
         this.playPage = playPage.clone();
+        this.racing = racing;
         bridge = new LanInputBridge(inputListener);
         new Thread(this::accept, "LAN controller listener").start();
     }
@@ -142,6 +155,15 @@ public final class LanControllerServer implements Closeable {
     public int port() { return listener.getLocalPort(); }
     public int connectionCount() { return bridge.connectionCount(); }
     public boolean isClosed() { return closed; }
+    public void setRacing(boolean racing) { this.racing = racing; }
+
+    public void addConnectionListener(LanInputBridge.ConnectionListener listener) {
+        bridge.addConnectionListener(listener);
+    }
+
+    public void removeConnectionListener(LanInputBridge.ConnectionListener listener) {
+        bridge.removeConnectionListener(listener);
+    }
 
     private void accept() {
         try {
@@ -307,9 +329,16 @@ public final class LanControllerServer implements Closeable {
             long sentAt = System.nanoTime();
             int pingId = 0;
             boolean awaitingPong = false;
+            Boolean sentRaceMode = null;
             ByteArrayOutputStream fragments = null;
             try {
                 while (!closed) {
+                    boolean currentMode = racing;
+                    if (sentRaceMode == null || sentRaceMode != currentMode) {
+                        String state = "{\"type\":\"state\",\"mode\":\"" + (currentMode ? "race" : "menu") + "\"}";
+                        writeFrame(out, 1, state.getBytes(StandardCharsets.UTF_8));
+                        sentRaceMode = currentMode;
+                    }
                     long elapsed = System.nanoTime() - sentAt;
                     if (awaitingPong && elapsed >= PEER_TIMEOUT) throw new CloseFrame(1001);
                     if (!awaitingPong && elapsed >= PING_INTERVAL) {
@@ -319,10 +348,13 @@ public final class LanControllerServer implements Closeable {
                     }
                     int first;
                     try {
+                        // The peer worker is the sole writer, including broadcasts.
+                        socket.setSoTimeout(STATE_POLL_MS);
                         first = readByte(in);
                     } catch (SocketTimeoutException ignored) {
                         continue;
                     }
+                    socket.setSoTimeout(READ_TIMEOUT_MS);
                     Frame frame = readFrame(in, first);
                     switch (frame.opcode) {
                         case 0:

@@ -1,4 +1,4 @@
-name: Android TV Kids APK
+name: Mini Kart TV APK
 
 on:
   push:
@@ -39,6 +39,7 @@ jobs:
           bash -n android/make.sh
           bash -n android/tv-build/build-android-tv-apk.sh
           bash -n android/tv-build/docker-build.sh
+          python3 -m unittest discover -s tests/android -p 'test_*.py'
           python3 - "$RUNNER_TEMP/fixture.apk" <<'PY'
           import sys
           from pathlib import Path
@@ -61,13 +62,15 @@ jobs:
             src/karts/controller/kids_driving_assist.cpp tests/kids_driving_assist_test.cpp \
             -o "$RUNNER_TEMP/kids-driving-assist-test"
           "$RUNNER_TEMP/kids-driving-assist-test"
-      - name: Test LAN controller QR codes and WebSocket server
+      - name: Test LAN controller overlay, QR codes and WebSocket server
         run: |
           mkdir -p "$RUNNER_TEMP/lan-controller-classes"
           javac --release 17 -encoding UTF-8 -d "$RUNNER_TEMP/lan-controller-classes" \
-            android/src/main/java/{QrCodeEncoder,LanInputBridge,LanControllerServer}.java tests/android/*.java
+            android/src/main/java/{QrCodeEncoder,QrModuleLayout,LanControllerOverlayState,LanControllerControls,LanInputBridge,LanControllerServer}.java tests/android/*.java
           java -cp "$RUNNER_TEMP/lan-controller-classes" org.stk.controller.QrCodeEncoderTest
+          java -cp "$RUNNER_TEMP/lan-controller-classes" org.stk.controller.LanControllerOverlayTest
           java -cp "$RUNNER_TEMP/lan-controller-classes" org.stk.controller.LanControllerServerTest .
+          node tests/android/tv_controller_transport_test.js
 
   build:
     if: github.event_name == 'workflow_dispatch'
@@ -79,6 +82,8 @@ jobs:
       BUILD_TYPE: ${{ inputs.build_type }}
       ASSETS_MODE: ${{ inputs.assets_mode }}
       ASSET_PROFILE: ${{ inputs.asset_profile }}
+      APPLICATION_ID: com.backrt.kidskart
+      PROJECT_VERSION: '1.5'
       RELEASE_SIGNING_MODE: keystore
       PROJECT_CODE: ${{ github.run_number }}
       DOWNLOAD_DIR: ${{ runner.temp }}/stk-downloads
@@ -129,8 +134,8 @@ jobs:
       - name: Upload APK and SHA-256 manifest
         uses: actions/upload-artifact@v4
         with:
-          name: SuperTuxKart-TV-Kids-${{ inputs.asset_profile }}-${{ inputs.build_type }}-${{ github.run_number }}
+          name: MiniKart-TV-${{ env.PROJECT_VERSION }}-${{ inputs.asset_profile }}-${{ inputs.build_type }}-${{ github.run_number }}
           path: |
-            ${{ env.OUTPUT_DIR }}/*.apk
+            ${{ env.OUTPUT_DIR }}/MiniKart-TV-${{ env.PROJECT_VERSION }}-*.apk
             ${{ env.OUTPUT_DIR }}/SHA256SUMS.txt
           if-no-files-found: error

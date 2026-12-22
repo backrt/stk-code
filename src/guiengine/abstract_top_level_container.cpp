@@ -251,6 +251,7 @@ Widget* AbstractTopLevelContainer::getFirstWidget(
 
         Widget* item = within_vector->get(i);
         if (item->getIrrlichtElement() == NULL ||
+            !item->isVisible() || !item->isActivated() ||
             item->getIrrlichtElement()->getTabOrder() == -1 ||
              /* non-tabbing items are given such IDs */
             item->getIrrlichtElement()->getTabOrder() >= 1000 ||

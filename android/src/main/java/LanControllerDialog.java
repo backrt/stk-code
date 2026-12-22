@@ -4,9 +4,7 @@ package org.stk.controller;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.res.ColorStateList;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -22,6 +20,8 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import org.supertuxkart.stk_dbg.R;
+
 /** Native TV pairing card. All instance methods are called on the UI thread. */
 public final class LanControllerDialog extends Dialog {
     private static final int INK = 0xff20252c;
@@ -32,7 +32,7 @@ public final class LanControllerDialog extends Dialog {
     private final TextView address;
     private final TextView status;
     private final TextView instructions;
-    private final QrView qr;
+    private final LanQrView qr;
     private String url;
 
     public LanControllerDialog(Activity activity) {
@@ -50,14 +50,16 @@ public final class LanControllerDialog extends Dialog {
         card.setPadding(dp(24), dp(compact ? 14 : 22), dp(24), dp(compact ? 12 : 18));
         card.setBackground(panel(Color.WHITE, dp(26)));
 
-        TextView title = label(activity, "手机扫码当手柄", compact ? 23 : 28, INK, true);
+        String heading = getContext().getString(R.string.phone_controller_title,
+                getContext().getString(R.string.app_name));
+        TextView title = label(activity, heading, compact ? 23 : 28, INK, true);
         card.addView(title);
 
         status = label(activity, "", 14, MUTED, true);
         status.setPadding(dp(14), dp(4), dp(14), dp(4));
         add(card, status, LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, compact ? 6 : 10);
 
-        qr = new QrView(activity);
+        qr = new LanQrView(activity);
         int qrSize = Math.min(dp(228), screenHeight * (compact ? 33 : 39) / 100);
         add(card, qr, qrSize, qrSize, compact ? 2 : 6);
 
@@ -121,7 +123,7 @@ public final class LanControllerDialog extends Dialog {
     }
 
     public void update(String newUrl, int connections, boolean noNetwork) {
-        if (newUrl != null && !newUrl.equals(url)) qr.setCode(QrCodeEncoder.encode(newUrl));
+        if (newUrl != null && !newUrl.equals(url)) qr.setCode(newUrl);
         url = newUrl;
         boolean ready = url != null;
         qr.setVisibility(ready ? View.VISIBLE : View.GONE);
@@ -169,38 +171,4 @@ public final class LanControllerDialog extends Dialog {
         return drawable;
     }
 
-    private static final class QrView extends View {
-        private final Paint ink = new Paint();
-        private boolean[][] code;
-
-        QrView(Activity activity) {
-            super(activity);
-            ink.setColor(Color.BLACK);
-            ink.setAntiAlias(false);
-            setContentDescription("手机手柄二维码");
-        }
-
-        void setCode(boolean[][] code) {
-            this.code = code;
-            invalidate();
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            if (code == null) return;
-            int size = code.length + 8;
-            int scale = Math.min(getWidth(), getHeight()) / size;
-            int left = (getWidth() - size * scale) / 2 + 4 * scale;
-            int top = (getHeight() - size * scale) / 2 + 4 * scale;
-            canvas.drawColor(Color.WHITE);
-            for (int y = 0; y < code.length; y++) {
-                for (int x = 0; x < code.length; x++) {
-                    if (code[y][x]) {
-                        int px = left + x * scale, py = top + y * scale;
-                        canvas.drawRect(px, py, px + scale, py + scale, ink);
-                    }
-                }
-            }
-        }
-    }
 }

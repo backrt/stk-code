@@ -480,6 +480,7 @@ void KartSelectionScreen::init()
             }
 
             m_dispatcher->setVisible(false);
+            w->setFocusForPlayer(PLAYER_ID_GAME_MASTER);
         }
         else
         {

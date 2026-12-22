@@ -642,9 +642,17 @@ void InputManager::dispatchInput(Input::InputType type, int deviceID,
 
     StateManager::ActivePlayer*   player = NULL;
     PlayerAction    action;
+    // A native pause/confirmation overlay can be up while the game state
+    // still reports GAME. In that case Enter must be menu-select on all
+    // Android configurations, including keyboards without the TV fire alias.
+    const bool menu_key = button == IRR_KEY_RETURN || button == IRR_KEY_UP ||
+        button == IRR_KEY_DOWN || button == IRR_KEY_LEFT || button == IRR_KEY_RIGHT;
+    const bool keyboard_modal = type == Input::IT_KEYBOARD && m_mode == INGAME && menu_key &&
+        (GUIEngine::ModalDialog::isADialogActive() || GUIEngine::ScreenKeyboard::isActive());
+    const InputDriverMode binding_mode = keyboard_modal ? MENU : m_mode;
     bool action_found = m_device_manager->translateInput(type, deviceID,
                                                          button, axisDirection,
-                                                         &value, m_mode,
+                                                         &value, binding_mode,
                                                          &player, &action);
 
     // in menus, some keyboard keys are standard (before each player selected

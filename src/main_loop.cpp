@@ -35,6 +35,10 @@
 #include "guiengine/modaldialog.hpp"
 #include "guiengine/screen_keyboard.hpp"
 #include "input/input_manager.hpp"
+#include "input/device_manager.hpp"
+#include "input/multitouch_device.hpp"
+#include "karts/abstract_kart.hpp"
+#include "karts/controller/player_controller.hpp"
 #include "modes/world.hpp"
 #include "modes/profile_world.hpp"
 #include "network/network_config.hpp"
@@ -50,9 +54,11 @@
 #include "race/history.hpp"
 #include "race/race_manager.hpp"
 #include "states_screens/dialogs/server_info_dialog.hpp"
+#include "states_screens/online/register_screen.hpp"
 #include "states_screens/online/server_selection.hpp"
 #include "states_screens/main_menu_screen.hpp"
 #include "states_screens/state_manager.hpp"
+#include "utils/android_lan_controller.hpp"
 #include "utils/profiler.hpp"
 #include "utils/string_utils.hpp"
 #include "utils/time.hpp"
@@ -403,6 +409,10 @@ void MainLoop::run()
     // DT keeps track of the leftover time, since the race update
     // happens in fixed timesteps
     double left_over_time = 0;
+#ifdef ANDROID
+    bool lan_racing = false; // The Java server starts in menu mode.
+    bool lan_connected = false;
+#endif
 
 #ifdef WIN32
     HANDLE parent = 0;
@@ -564,6 +574,39 @@ void MainLoop::run()
             float frame_duration = num_steps * dt;
             if (!GUIEngine::isNoGraphics())
             {
+#ifdef ANDROID
+                const bool phone_connected = AndroidLanController::hasConnectedPhone();
+                if (lan_connected != phone_connected)
+                {
+                    auto* touch = input_manager->getDeviceManager()->getMultitouchDevice();
+                    if (touch)
+                    {
+                        if (phone_connected && World::getWorld() &&
+                            (touch->getActiveTouchesCount() || touch->isAccelerometerActive() ||
+                             touch->isGyroscopeActive()))
+                        {
+                            if (auto* kart = World::getWorld()->getLocalPlayerKart(0))
+                            {
+                                if (auto* controller = dynamic_cast<PlayerController*>(kart->getController()))
+                                    controller->resetInputState();
+                            }
+                        }
+                        touch->reset();
+                    }
+                    lan_connected = phone_connected;
+                }
+                // A fresh non-TV install otherwise asks for a name before
+                // reaching the main menu. Pairing can create the local 1P profile.
+                if (phone_connected && PlayerManager::get()->getNumPlayers() == 0 &&
+                    !GUIEngine::ModalDialog::isADialogActive() &&
+                    GUIEngine::getCurrentScreen() == RegisterScreen::getInstance())
+                {
+                    auto* players = PlayerManager::get();
+                    players->setCurrentPlayer(players->addNewPlayer(L"Player"));
+                    players->save();
+                    StateManager::get()->resetAndGoToScreen(MainMenuScreen::getInstance());
+                }
+#endif
                 PROFILER_PUSH_CPU_MARKER("Update race", 0, 255, 255);
                 if (World::getWorld())
                     World::getWorld()->updateGraphics(frame_duration);
@@ -699,6 +742,28 @@ void MainLoop::run()
                     m_request_abort = true;
                 }
             }
+
+#ifdef ANDROID
+            // Overworld is drivable in RACE_PHASE, but its pause/challenge
+            // dialogs use the same modal input path as the race pause menu.
+            const World* world = World::getWorld();
+            auto* state = StateManager::get();
+            auto* player = state->activePlayerCount() > 0 ?
+                state->getActivePlayer(0) : nullptr;
+            const AbstractKart* kart = player ? player->getKart() : nullptr;
+            const bool driving = world && kart && !kart->hasFinishedRace() &&
+                !kart->isEliminated() && !RaceManager::get()->isWatchingReplay() &&
+                state->getGameState() == GUIEngine::GAME &&
+                !GUIEngine::ModalDialog::isADialogActive() &&
+                !GUIEngine::ScreenKeyboard::isActive() &&
+                world->getPhase() >= WorldStatus::READY_PHASE &&
+                world->getPhase() <= WorldStatus::RACE_PHASE;
+            if (driving != lan_racing)
+            {
+                lan_racing = driving;
+                AndroidLanController::publishRaceMode(driving);
+            }
+#endif
 
             RichPresenceNS::RichPresence::get()->update(false);
 

@@ -35,6 +35,8 @@ extern "C" JNIEXPORT void JNICALL debugMsg(JNIEnv* env, jclass cls, jstring msg)
 extern "C" JNIEXPORT void JNICALL handlePadding(JNIEnv* env, jclass cls, jboolean val);
 extern "C" JNIEXPORT void JNICALL addDNSSrvRecords(JNIEnv* env, jclass cls, jstring name, jint weight);
 extern "C" JNIEXPORT void JNICALL pauseRenderingJNI(JNIEnv* env, jclass cls);
+extern "C" JNIEXPORT void JNICALL setLanControllerConnectedJNI(JNIEnv*, jclass,
+                                                               jboolean);
 
 extern "C" JNIEXPORT void JNICALL editText2STKEditbox(JNIEnv* env, jclass cls, jint widget_id, jstring text, jint start, jint end, jint composing_start, jint composing_end);
 extern "C" JNIEXPORT void JNICALL handleActionNext(JNIEnv* env, jclass cls, jint widget_id);
@@ -51,7 +53,8 @@ void registering_natives()
         { "debugMsg",           "(Ljava/lang/String;)V", (void*)&debugMsg },
         { "handlePadding",      "(Z)V", (void*)&handlePadding },
         { "addDNSSrvRecords",   "(Ljava/lang/String;I)V", (void*)&addDNSSrvRecords },
-        { "pauseRenderingJNI",   "()V", (void*)&pauseRenderingJNI }
+        { "pauseRenderingJNI",   "()V", (void*)&pauseRenderingJNI },
+        { "setLanControllerConnectedJNI", "(Z)V", (void*)&setLanControllerConnectedJNI }
     };
     JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
     assert(env);

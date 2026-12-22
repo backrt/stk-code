@@ -1,4 +1,5 @@
 (function () {
+      document.title = '萌宠卡丁车 · 手机手柄';
       const segBtns = document.querySelectorAll('.seg-btn');
       const decks = {
         kids: document.getElementById('deck-kids'),
@@ -15,6 +16,12 @@
       let heartbeat = 0;
       let lastPong = 0;
       let lastPing = 0;
+      let gameMode = null;
+      let activeDeck = 'kids';
+      let drivingDeck = 'kids';
+      try {
+        if (localStorage.getItem('stk-driving-deck') === 'pro') drivingDeck = 'pro';
+      } catch (_) {}
       const releaseControls = [];
       const isLan = /^https?:$/.test(location.protocol) && Boolean(location.host);
 
@@ -32,7 +39,7 @@
       }
 
       function sendInput(cmd, down) {
-        send({ v: 1, cmd, down });
+        if (gameMode !== null) send({ v: 1, cmd, down });
       }
 
       function releaseInputs() {
@@ -45,6 +52,7 @@
         clearInterval(heartbeat);
         retry = heartbeat = 0;
         releaseInputs();
+        gameMode = null;
         if (ws) {
           const previous = ws;
           ws = null;
@@ -84,7 +92,14 @@
         socket.onmessage = (event) => {
           if (ws !== socket) return;
           try {
-            if (JSON.parse(event.data).pong === lastPing) lastPong = performance.now();
+            const message = JSON.parse(event.data);
+            if (message.pong === lastPing) lastPong = performance.now();
+            if (message.type === 'state' && (message.mode === 'menu' || message.mode === 'race') &&
+                message.mode !== gameMode) {
+              releaseInputs();
+              gameMode = message.mode;
+              setMode(gameMode === 'menu' ? 'menu' : drivingDeck);
+            }
           } catch (_) {}
         };
         socket.onclose = () => {
@@ -92,20 +107,29 @@
           ws = null;
           clearInterval(heartbeat);
           releaseInputs();
+          gameMode = null;
           connLabel.textContent = '重连中';
           if (!document.hidden) retry = setTimeout(connectWs, 1500);
         };
       }
 
       function setMode(mode) {
-        releaseInputs();
+        activeDeck = mode;
         segBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
         Object.entries(decks).forEach(([k, el]) => el.classList.toggle('active', k === mode));
       }
 
       segBtns.forEach(b => b.addEventListener('click', () => {
         haptic(8);
-        setMode(b.dataset.mode);
+        const deck = b.dataset.mode;
+        if (deck !== 'menu') {
+          drivingDeck = deck;
+          try { localStorage.setItem('stk-driving-deck', deck); } catch (_) {}
+        }
+        if (deck !== activeDeck) {
+          releaseInputs();
+          setMode(deck);
+        }
       }));
 
       vibBtn.addEventListener('click', () => {
@@ -136,6 +160,15 @@
 
         let pid = null;
         let dir = null;
+        let command = null;
+        let repeat = 0;
+
+        function repeatDirection() {
+          if (!command || gameMode !== 'menu') return;
+          sendInput(command, false);
+          sendInput(command, true);
+          repeat = setTimeout(repeatDirection, 145);
+        }
 
         function move(clientX, clientY) {
           const rect = socket.getBoundingClientRect();
@@ -144,7 +177,24 @@
           const maxR = rect.width * 0.22;
 
           let dx = clientX - cx;
-          let dy = (clientY - cy) * 0.42;
+          const rawY = clientY - cy;
+          let dy = rawY * 0.42;
+          const absX = Math.abs(dx), absY = Math.abs(rawY);
+          let nextDir = null;
+          if (gameMode === 'menu') {
+            // A wider entry threshold and a smaller release threshold prevent jitter.
+            if (Math.max(absX, absY) >= maxR * (dir ? 0.23 : 0.36)) {
+              if (absY > absX * 1.18) nextDir = rawY < 0 ? 'up' : 'down';
+              else if (absX > absY * 1.18) nextDir = dx < 0 ? 'left' : 'right';
+              else nextDir = (dir === 'left' || dir === 'right' || (!dir && absX >= absY)) ?
+                (dx < 0 ? 'left' : 'right') :
+                (rawY < 0 ? 'up' : 'down');
+            }
+            dy = rawY;
+          } else if (gameMode === 'race') {
+            if (rawY > maxR * 0.7 && rawY > absX * 1.5) nextDir = 'down';
+            else if (absX > maxR * 0.18) nextDir = dx < 0 ? 'left' : 'right';
+          }
           const dist = Math.hypot(dx, dy);
           if (dist > maxR) {
             dx = (dx / dist) * maxR;
@@ -152,16 +202,19 @@
           }
 
           cap.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
-          const normX = dx / maxR;
-          const nextDir = normX < -0.18 ? 'left' : normX > 0.18 ? 'right' : null;
           cap.classList.toggle('engaged', Boolean(nextDir));
 
           if (nextDir !== dir) {
-            if (dir === 'left') sendInput('steer_left', false);
-            if (dir === 'right') sendInput('steer_right', false);
+            clearTimeout(repeat);
+            if (command) sendInput(command, false);
             dir = nextDir;
-            if (dir === 'left') { sendInput('steer_left', true); haptic(10); }
-            if (dir === 'right') { sendInput('steer_right', true); haptic(10); }
+            command = !dir ? null : gameMode === 'menu' ? 'dpad_' + dir :
+              dir === 'down' ? 'look_back' : 'steer_' + dir;
+            if (command) {
+              sendInput(command, true);
+              haptic(10);
+              if (gameMode === 'menu') repeat = setTimeout(repeatDirection, 380);
+            }
             arrowL.classList.toggle('lit', dir === 'left');
             arrowR.classList.toggle('lit', dir === 'right');
             arcL.classList.toggle('lit', dir === 'left');
@@ -170,8 +223,9 @@
         }
 
         function release() {
-          if (dir === 'left') sendInput('steer_left', false);
-          if (dir === 'right') sendInput('steer_right', false);
+          clearTimeout(repeat);
+          if (command) sendInput(command, false);
+          command = null;
           dir = null;
           pid = null;
           cap.style.transform = 'translate(0px, 0px)';
@@ -203,6 +257,7 @@
 
       document.querySelectorAll('[data-cmd]').forEach(btn => {
         const cmd = btn.dataset.cmd;
+        let sentCmd = null;
         const pts = new Set();
         btn.addEventListener('pointerdown', (e) => {
           e.preventDefault();
@@ -212,7 +267,8 @@
           if (first) {
             btn.classList.add('pressed');
             haptic(cmd === 'fire' || cmd === 'dpad_ok' ? 14 : 9);
-            sendInput(cmd, true);
+            sentCmd = gameMode === 'menu' && cmd === 'fire' ? 'dpad_ok' : cmd;
+            sendInput(sentCmd, true);
           }
         });
         const end = (e) => {
@@ -220,7 +276,8 @@
           pts.delete(e.pointerId);
           if (pts.size === 0) {
             btn.classList.remove('pressed');
-            sendInput(cmd, false);
+            sendInput(sentCmd, false);
+            sentCmd = null;
           }
         };
         btn.addEventListener('pointerup', end);
@@ -230,7 +287,8 @@
           if (pts.size === 0) return;
           pts.clear();
           btn.classList.remove('pressed');
-          sendInput(cmd, false);
+          sendInput(sentCmd, false);
+          sentCmd = null;
         });
       });
 

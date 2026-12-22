@@ -24,18 +24,15 @@ case "$RELEASE_SIGNING_MODE" in
 esac
 signing_suffix=
 case "$BUILD_TYPE" in
-    debug) default_id=org.stktvkids.game.debug ;;
+    debug) ;;
     release)
-        default_id=org.stktvkids.game
         if [[ "$RELEASE_SIGNING_MODE" == debug ]]; then
-            default_id=org.stktvkids.game.devsigned
             signing_suffix=-devsigned
         fi ;;
     *) fail 'BUILD_TYPE must be debug or release.' ;;
 esac
-export APPLICATION_ID=${APPLICATION_ID:-$default_id}
-[[ "$APPLICATION_ID" =~ ^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$ ]] ||
-    fail 'Invalid APPLICATION_ID.'
+export APPLICATION_ID=${APPLICATION_ID:-com.backrt.kidskart}
+[[ "$APPLICATION_ID" == com.backrt.kidskart ]] || fail 'APPLICATION_ID must be com.backrt.kidskart.'
 
 assets_mode=${ASSETS_MODE:-official-apk}
 export ASSET_PROFILE=${ASSET_PROFILE:-full}
@@ -60,6 +57,7 @@ export PROJECT_VERSION=${PROJECT_VERSION:-1.5}
 export PROJECT_CODE=${PROJECT_CODE:-1}
 [[ "$PROJECT_VERSION" =~ ^[0-9][a-zA-Z0-9._-]*$ ]] || fail 'Invalid PROJECT_VERSION.'
 [[ "$PROJECT_CODE" =~ ^[1-9][0-9]{0,8}$ ]] || fail 'PROJECT_CODE must be a positive integer of at most nine digits.'
+filename="MiniKart-TV-$PROJECT_VERSION-${abis//,/_}-$ASSET_PROFILE-$BUILD_TYPE$signing_suffix.apk"
 downloads=${DOWNLOAD_DIR:-$project/downloads}
 dist=${OUTPUT_DIR:-$project/dist}
 native=${NATIVE_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/stk-tv-kids}
@@ -72,6 +70,7 @@ if [[ "${1:-}" == --dry-run ]]; then
         "$abis" "$BUILD_TYPE" "$assets_mode" "$ASSET_PROFILE" "$RELEASE_SIGNING_MODE" "$APPLICATION_ID" "$PROJECT_VERSION"
     printf 'ASSET_INPUT=%s/%s\nDEPENDENCY_INPUT=%s/%s\nOUTPUT_DIR=%s\n' \
         "$downloads" "$asset_name" "$downloads" "$dep_name" "$dist"
+    printf 'APK_FILENAME=%s\n' "$filename"
     if [[ $# == 2 ]]; then
         [[ "$assets_mode" == official-apk ]] || fail 'A dry-run fixture must be an APK.'
         temporary=$(mktemp -d)
@@ -87,7 +86,6 @@ fi
 [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]] || fail 'Use the Linux amd64 Docker launcher on this host.'
 export STK_NDK_VERSION=28.1.13356709 STK_MIN_ANDROID_SDK=21 STK_TARGET_ANDROID_SDK=35
 export BUILD_TOOLS_VER=35.0.0 STK_APK_ONLY=1 STK_GRADLE_OFFLINE=$offline
-export STK_APP_NAME_RELEASE="SuperTuxKart TV Kids" STK_APP_NAME_DEBUG="SuperTuxKart TV Kids Debug"
 export STK_BUILD_JOBS=${STK_BUILD_JOBS:-$(nproc)}
 [[ "$STK_BUILD_JOBS" =~ ^[1-9][0-9]*$ ]] || fail 'STK_BUILD_JOBS must be positive.'
 export SDK_PATH=${SDK_PATH:-${ANDROID_HOME:-}}
@@ -153,7 +151,7 @@ fetch_archive "$asset_name" "$asset_sha" "$release/$asset_name"
 stage="$work/src"
 mkdir -- "$stage"
 git -C "$repo" ls-files -z --cached --others --exclude-standard |
-    rsync -a --from0 --files-from=- "$repo/" "$stage/"
+    rsync -a --ignore-missing-args --from0 --files-from=- "$repo/" "$stage/"
 tar -xf "$downloads/$dep_name" -C "$stage/lib"
 
 if [[ "$assets_mode" == official-apk ]]; then
@@ -249,13 +247,8 @@ apks=("$stage/android/build/outputs/apk/$BUILD_TYPE/"*.apk)
 apk=${apks[0]}
 python3 "$here/assets.py" verify-apk "$apk" "$stage" --version "$PROJECT_VERSION" --abis "$abis" \
     --staged-assets "$stage/android/assets" --aapt2 "$aapt"
-"$aapt" dump badging "$apk" > "$work/badging.txt"
-grep -Eq "^leanback-launchable-activity: .*banner='[^']+'" "$work/badging.txt" ||
-    fail 'Leanback launcher or its activity banner is missing.'
-grep -Fq "package: name='$APPLICATION_ID'" "$work/badging.txt" || fail 'Packaged application ID differs.'
 "$apksigner" verify "$apk"
 
-filename="SuperTuxKart-TV-Kids-$PROJECT_VERSION-${abis//,/_}-$ASSET_PROFILE-$BUILD_TYPE$signing_suffix.apk"
 cp -- "$apk" "$dist/$filename"
 (cd -- "$dist"; sha256sum -- "$filename" > SHA256SUMS.txt)
 printf 'Verified APK: %s/%s\n' "$dist" "$filename"

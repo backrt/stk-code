@@ -381,7 +381,7 @@ LOCAL_CFLAGS       := -I../lib/angelscript/include      \
                       -DENABLE_CRYPTO_MBEDTLS \
                       -DNDEBUG         \
                       -DDISABLE_ICONV  \
-                      -DANDROID_PACKAGE_NAME=\"$(PACKAGE_NAME)\"    \
+                      -DANDROID_PACKAGE_NAME=\"$(APPLICATION_ID)\" \
                       -DANDROID_APP_DIR_NAME=\"$(APP_DIR_NAME)\"    \
                       -DSUPERTUXKART_VERSION=\"$(PROJECT_VERSION)\" \
                       -DANDROID_PACKAGE_CLASS_NAME=\"$(PACKAGE_CLASS_NAME)\"

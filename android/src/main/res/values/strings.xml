@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mini Kart TV</string>
+    <string name="phone_controller_title">%1$s · Phone Controller</string>
+    <string name="po_extract_game_data">Extracting game data...</string>
+    <string name="po_extract_error">Game data extraction error</string>
+    <string name="po_extract_error_msg">Check remaining device space or reinstall Mini Kart TV.</string>
+    <string name="po_quit">Quit</string>
+</resources>

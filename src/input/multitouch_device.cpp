@@ -21,6 +21,7 @@
 
 #include "config/user_config.hpp"
 #include "input/multitouch_device.hpp"
+#include "utils/android_lan_controller.hpp"
 #include "karts/abstract_kart.hpp"
 #include "karts/controller/controller.hpp"
 #include "graphics/irr_driver.hpp"
@@ -454,6 +455,9 @@ float MultitouchDevice::getSteeringFactor(float value, float sensitivity)
 
 void MultitouchDevice::updateAxisX(float value)
 {
+#ifdef ANDROID
+    if (AndroidLanController::hasConnectedPhone()) return;
+#endif
     if (m_controller == NULL)
         return;
         
@@ -480,6 +484,9 @@ void MultitouchDevice::updateAxisX(float value)
 
 void MultitouchDevice::updateAxisY(float value)
 {
+#ifdef ANDROID
+    if (AndroidLanController::hasConnectedPhone()) return;
+#endif
     if (m_controller == NULL)
         return;
         
@@ -644,6 +651,9 @@ void MultitouchDevice::handleControls(MultitouchButton* button)
 
 bool MultitouchDevice::isGameRunning()
 {
+#ifdef ANDROID
+    if (AndroidLanController::hasConnectedPhone()) return false;
+#endif
     return StateManager::get()->getGameState() == GUIEngine::GAME &&
            !GUIEngine::ModalDialog::isADialogActive() &&
            !GUIEngine::ScreenKeyboard::isActive();

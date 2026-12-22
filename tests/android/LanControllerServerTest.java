@@ -8,6 +8,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -25,13 +27,19 @@ import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class LanControllerServerTest {
     private static final String APPROVED_SHA = "5a0c3783b168b08e991e70bbaf56ec048e53eba200a442e73704178f556bedd4";
     private static final String[] FIRST_KEYS = {"steer_left", "fire", "nitro", "drift", "rescue", "dpad_ok"};
     private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
+    // Consume escapes and counted repetitions before inspecting individual delimiters.
+    private static final Pattern REGEX_TOKEN = Pattern.compile(
+            "\\\\.|\\{[0-9]+(?:,[0-9]*)?\\}|[\\[\\]\\{\\}]", Pattern.DOTALL);
 
     public static void main(String[] args) throws Exception {
+        checkAndroidRegexBraces();
         Path raw = Paths.get(args[0], "android/src/main/res/raw");
         byte[] approved = Files.readAllBytes(raw.resolve("tv_controller.html"));
         byte[] enhanced = LanControllerServer.makePlayPage(approved,
@@ -134,6 +142,31 @@ public final class LanControllerServerTest {
         System.out.println("HTTP SHA, all 16 inputs, masked/fragmented WebSocket, heartbeat, concurrent holds and release passed");
     }
 
+    private static void checkAndroidRegexBraces() throws IllegalAccessException {
+        int checked = 0;
+        for (Field field : LanControllerServer.class.getDeclaredFields()) {
+            if (field.getType() != Pattern.class || !Modifier.isStatic(field.getModifiers())) continue;
+            field.setAccessible(true);
+            String regex = ((Pattern) field.get(null)).pattern();
+            Matcher tokens = REGEX_TOKEN.matcher(regex);
+            int charClassDepth = 0;
+            while (tokens.find()) {
+                String token = tokens.group();
+                char first = token.charAt(0);
+                if (first == '[') {
+                    charClassDepth++;
+                } else if (first == ']') {
+                    charClassDepth--;
+                } else if (first == '{' || first == '}') {
+                    check(first == '{' && token.length() > 1 && charClassDepth == 0,
+                            field.getName() + ": unescaped literal brace at " + tokens.start() + " in " + regex);
+                }
+            }
+            checked++;
+        }
+        check(checked > 0, "No static server patterns checked");
+    }
+
     private static void checkStreams(byte[] approved, byte[] enhanced, Listener listener) throws Exception {
         try (MemoryListener wire = new MemoryListener();
              LanControllerServer server = new LanControllerServer(wire, approved, enhanced, listener)) {
@@ -142,6 +175,13 @@ public final class LanControllerServerTest {
             check(Arrays.equals(enhanced, http(wire.dial(), port, "/play", "200 OK")), "Enhanced body");
             try (Client first = new Client(wire.dial(), port);
                  Client second = new Client(wire.dial(), port)) {
+                check(first.initialMode.equals("menu") && second.initialMode.equals("menu"),
+                        "Every new phone gets a mode");
+                broadcastMode(server, true, "race", first, second);
+                try (Client late = new Client(wire.dial(), port)) {
+                    check(late.initialMode.equals("race"), "New phone receives cached race mode");
+                    broadcastMode(server, false, "menu", first, second, late);
+                }
                 first.frame(1, false, bytes("{\"v\":1,"));
                 first.frame(9, true, bytes("ping payload"));
                 check(first.expect(10).equals("ping payload"), "Interleaved ping/pong");
@@ -202,6 +242,34 @@ public final class LanControllerServerTest {
             listener.expect("nitro-");
         }
         System.out.println("HTTP SHA and WebSocket protocol, 16 key edges and disconnect release passed over in-memory streams");
+    }
+
+    private static void broadcastMode(LanControllerServer server, boolean racing, String mode,
+                                      Client... clients) throws IOException {
+        server.setRacing(racing);
+        for (Client client : clients) {
+            // Paired Java pipes do not implement SO_TIMEOUT. Wake the reader.
+            client.frame(9, true, bytes("mode"));
+        }
+        for (Client client : clients) {
+            boolean state = false, pong = false;
+            for (int i = 0; i < 2; i++) {
+                WireFrame frame = client.nextFrame();
+                state |= frame.opcode == 1 && ascii(frame.body).equals(stateJson(mode));
+                pong |= frame.opcode == 10 && ascii(frame.body).equals("mode");
+            }
+            check(state && pong, "State broadcast to each peer");
+        }
+    }
+
+    private static String stateJson(String mode) {
+        return "{\"type\":\"state\",\"mode\":\"" + mode + "\"}";
+    }
+
+    private static final class WireFrame {
+        final int opcode;
+        final byte[] body;
+        WireFrame(int opcode, byte[] body) { this.opcode = opcode; this.body = body; }
     }
 
     /** Allows the protocol suite to run in a sandbox where TCP bind is unavailable. */
@@ -306,6 +374,7 @@ public final class LanControllerServerTest {
         final Socket socket;
         final InputStream in;
         final OutputStream out;
+        final String initialMode;
 
         Client(int port) throws IOException {
             this(new Socket(LOOPBACK, port), port);
@@ -322,6 +391,9 @@ public final class LanControllerServerTest {
             check(response.startsWith("HTTP/1.1 101") &&
                     response.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="),
                     "RFC 6455 handshake: " + response);
+            String state = expect(1);
+            check(state.equals(stateJson("menu")) || state.equals(stateJson("race")), "Initial mode frame");
+            initialMode = state.equals(stateJson("race")) ? "race" : "menu";
         }
 
         void key(String cmd, boolean down) throws IOException {
@@ -344,6 +416,12 @@ public final class LanControllerServerTest {
         String expect(int opcode) throws IOException { return ascii(expectBytes(opcode)); }
 
         byte[] expectBytes(int opcode) throws IOException {
+            WireFrame frame = nextFrame();
+            check(frame.opcode == opcode, "Unexpected opcode " + frame.opcode);
+            return frame.body;
+        }
+
+        WireFrame nextFrame() throws IOException {
             while (true) {
                 int header = read(in);
                 int length = read(in);
@@ -353,8 +431,7 @@ public final class LanControllerServerTest {
                 if ((header & 15) == 9) {
                     frame(10, true, data);
                 } else {
-                    check((header & 15) == opcode, "Unexpected opcode " + header);
-                    return data;
+                    return new WireFrame(header & 15, data);
                 }
             }
         }

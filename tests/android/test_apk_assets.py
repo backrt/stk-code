@@ -27,7 +27,7 @@ MENU_PATHS = (
 
 RESOURCE_DUMP = """\
 Binary APK
-Package name=org.stktvkids.game.devsigned id=7f
+Package name=com.backrt.kidskart id=7f
   type raw id=02 entryCount=2
     resource 0x7f020000 raw/tv_controller
       () (file) res/a0.html
@@ -35,8 +35,64 @@ Package name=org.stktvkids.game.devsigned id=7f
       () (file) res/b1.js
   type string id=03 entryCount=1
     resource 0x7f030000 string/app_name
-      () "SuperTuxKart TV Kids"
+      () "Mini Kart TV"
 """
+TV_BADGING = """\
+package: name='com.backrt.kidskart' versionCode='1' versionName='1.5'
+leanback-launchable-activity: name='org.supertuxkart.stk_dbg.SuperTuxKartActivity' label='Mini Kart TV' icon='' banner='res/tv1.png'
+"""
+TV_RESOURCES = RESOURCE_DUMP + """\
+  type drawable id=04 entryCount=1
+    resource 0x7f040000 drawable/banner
+      (xhdpi) (file) res/tv1.png type=PNG
+      (xxhdpi) (file) res/tv2.png type=PNG
+      (xxxhdpi) (file) res/tv3.png type=PNG
+"""
+
+
+class TvLauncherApkTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.archive = Path(scratch.name) / "launcher.apk"
+        res = CHECKOUT / "android/src/main/res"
+        self.banners = {f"res/tv{index}.png": (res / f"drawable-{density}/banner.png").read_bytes()
+                        for index, density in enumerate(("xhdpi", "xxhdpi", "xxxhdpi"), 1)}
+
+    def verify(self, badging=TV_BADGING, aapt2="aapt2"):
+        with ZipFile(self.archive, "w") as apk:
+            for path, data in self.banners.items():
+                apk.writestr(path, data)
+        outputs = [subprocess.CompletedProcess([], 0, output, "")
+                   for output in (badging, TV_RESOURCES)]
+        with ZipFile(self.archive) as apk, patch.object(assets.subprocess, "run", side_effect=outputs):
+            assets.verify_tv_launcher(apk, self.archive, aapt2)
+
+    def test_mapped_banner_at_all_three_densities(self):
+        self.verify()
+
+    def test_rejects_wrong_package_and_requires_aapt2(self):
+        with self.assertRaisesRegex(ValueError, "Packaged application ID"):
+            self.verify(TV_BADGING.replace("com.backrt.kidskart", "com.backrt.kidskart.debug"))
+        with self.assertRaisesRegex(ValueError, "AAPT2 is required"):
+            self.verify(aapt2=None)
+
+    def test_rejects_missing_leanback_or_wrong_component_or_banner(self):
+        for badging, error in (
+            (TV_BADGING.replace("leanback-launchable", "launchable"), "Leanback launcher"),
+            (TV_BADGING.replace("org.supertuxkart.stk_dbg", "com.backrt.kidskart"), "Leanback launcher"),
+            (TV_BADGING.replace("res/tv1.png", "res/other.png"), "drawable/banner"),
+        ):
+            with self.subTest(badging=badging), self.assertRaisesRegex(ValueError, error):
+                self.verify(badging)
+
+    def test_rejects_missing_or_incorrect_banner_size(self):
+        del self.banners["res/tv3.png"]
+        with self.assertRaisesRegex(ValueError, "Missing TV banner for xxxhdpi"):
+            self.verify()
+        self.banners["res/tv3.png"] = self.banners["res/tv2.png"]
+        with self.assertRaisesRegex(ValueError, "960x540 PNG"):
+            self.verify()
 
 
 class ControllerApkTest(unittest.TestCase):
@@ -102,7 +158,7 @@ class ControllerApkTest(unittest.TestCase):
     def test_failed_aapt2_dump_does_not_use_fallback(self):
         failure = subprocess.CompletedProcess([], 1, "", "invalid resource table")
         with patch.object(assets.subprocess, "run", return_value=failure):
-            with self.assertRaisesRegex(ValueError, "AAPT2 resource dump failed"):
+            with self.assertRaisesRegex(ValueError, "AAPT2 dump resources failed"):
                 self.verify(self.release, "aapt2")
 
     def test_fallback_rejects_tampering_or_missing_contents(self):
@@ -155,7 +211,8 @@ class ControllerMenuOverlayTest(unittest.TestCase):
             for name, original in self.controller.items():
                 apk.writestr("res/raw/" + name, original)
             apk.writestr("lib/arm64-v8a/libmain.so", b"native fixture")
-        assets.verify_apk(self.archive, CHECKOUT, "1.5", "arm64-v8a", profile, self.staged)
+        with patch.object(assets, "verify_tv_launcher"):
+            assets.verify_apk(self.archive, CHECKOUT, "1.5", "arm64-v8a", profile, self.staged, None)
 
     def test_packages_all_menu_entries_in_both_profiles(self):
         for profile in ("full", "zh-en"):

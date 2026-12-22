@@ -260,6 +260,32 @@ bool EventHandler::OnEvent (const SEvent &event)
 
 // -----------------------------------------------------------------------------
 
+static GUIEngine::Widget* getMenuFocus(int player_id, bool* assigned = nullptr)
+{
+    auto* keyboard = GUIEngine::ScreenKeyboard::getCurrent();
+    auto* dialog = GUIEngine::ModalDialog::getCurrent();
+    GUIEngine::Widget* widget = GUIEngine::getFocusForPlayer(player_id);
+    if (widget && widget->getIrrlichtElement() && widget->isVisible() && widget->isActivated() &&
+        (!keyboard || keyboard->isMyIrrChild(widget->getIrrlichtElement())) &&
+        (keyboard || !dialog || dialog->isMyIrrChild(widget->getIrrlichtElement())))
+        return widget;
+
+    if (keyboard)
+        widget = keyboard->getFirstWidget();
+    else if (dialog)
+        widget = dialog->getFirstWidget();
+    else if (GUIEngine::getCurrentScreen())
+        widget = GUIEngine::getCurrentScreen()->getFirstWidget();
+    else
+        return nullptr;
+
+    if (!widget || (player_id != PLAYER_ID_GAME_MASTER && !widget->m_supports_multiplayer))
+        return nullptr;
+    widget->setFocusForPlayer(player_id);
+    if (assigned) *assigned = true;
+    return GUIEngine::getFocusForPlayer(player_id);
+}
+
 void EventHandler::processGUIAction(const PlayerAction action,
                                     int deviceID,
                                     const unsigned int value,
@@ -324,7 +350,7 @@ void EventHandler::processGUIAction(const PlayerAction action,
         case PA_MENU_SELECT:
             if (pressedDown)
             {
-                Widget* w = GUIEngine::getFocusForPlayer(playerID);
+                Widget* w = getMenuFocus(playerID);
                 if (w == NULL) break;
 
                 // FIXME : consider returned value?
@@ -366,51 +392,9 @@ void EventHandler::deallocate()
 
 void EventHandler::sendNavigationEvent(const NavigationDirection nav, const int playerID)
 {
-    Widget* w = GUIEngine::getFocusForPlayer(playerID);
-    
-    if (w != NULL)
-    {
-        if (ScreenKeyboard::isActive())
-        {
-            if (!ScreenKeyboard::getCurrent()->isMyIrrChild(w->getIrrlichtElement()))
-            {
-                w = NULL;
-            }
-        }
-        else if (ModalDialog::isADialogActive())
-        {
-            if (!ModalDialog::getCurrent()->isMyIrrChild(w->getIrrlichtElement()))
-            {
-                w = NULL;
-            }
-        }
-    }
-    
-    if (w == NULL)
-    {
-        Widget* defaultWidget = NULL;
-        
-        if (ScreenKeyboard::isActive())
-        {
-            defaultWidget = ScreenKeyboard::getCurrent()->getFirstWidget();
-        }
-        else if (ModalDialog::isADialogActive())
-        {
-            defaultWidget = ModalDialog::getCurrent()->getFirstWidget();
-        }
-        else if (GUIEngine::getCurrentScreen() != NULL)
-        {
-            defaultWidget = GUIEngine::getCurrentScreen()->getFirstWidget();
-        }
-
-        if (defaultWidget != NULL)
-        {
-            if (playerID != PLAYER_ID_GAME_MASTER && !defaultWidget->m_supports_multiplayer)
-                return;
-            defaultWidget->setFocusForPlayer(playerID);
-        }
-        return;
-    }
+    bool assigned = false;
+    Widget* w = getMenuFocus(playerID, &assigned);
+    if (!w || assigned) return;
 
     Widget* widget_to_call = w;
 

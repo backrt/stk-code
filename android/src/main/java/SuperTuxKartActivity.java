@@ -4,6 +4,8 @@ import org.supertuxkart.stk_dbg.STKEditText;
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDL;
 import org.stk.controller.LanControllerDialog;
+import org.stk.controller.LanControllerControls;
+import org.stk.controller.LanControllerOverlay;
 import org.stk.controller.LanControllerServer;
 import org.stk.controller.LanInputBridge;
 
@@ -52,6 +54,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.RelativeLayout;
 import android.widget.TextView;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -62,6 +65,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Inet4Address;
+import java.util.ArrayDeque;
 import java.util.EnumSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Set;
@@ -73,6 +77,9 @@ import org.minidns.record.TXT;
 
 public class SuperTuxKartActivity extends SDLActivity
 {
+    private static final int LAN_RETRY_MS = 4000;
+    private static final int LAN_REFRESH_MS = 15000;
+
     private AlertDialog m_progress_dialog;
     private ProgressBar m_progress_bar;
     private ImageView m_splash_screen;
@@ -86,11 +93,18 @@ public class SuperTuxKartActivity extends SDLActivity
     private AtomicInteger m_keyboard_height;
     private AtomicInteger m_moved_height;
     private boolean m_android_tv;
-    private boolean m_lan_enabled;
     private boolean m_lan_resumed;
+    private boolean m_lan_native_ready;
+    private boolean m_lan_racing;
+    private boolean m_lan_returning_focus;
+    private int m_lan_connections;
+    private final ArrayDeque<Runnable> m_lan_focus_queue = new ArrayDeque<>();
+    private boolean m_lan_no_network;
+    private boolean m_lan_start_error_reported;
     private int m_lan_generation;
     private LanControllerServer m_lan_server;
     private LanControllerDialog m_lan_dialog;
+    private LanControllerOverlay m_lan_overlay;
     private byte[] m_lan_approved_page;
     private byte[] m_lan_play_page;
     private final Handler m_lan_handler = new Handler(Looper.getMainLooper());
@@ -103,8 +117,9 @@ public class SuperTuxKartActivity extends SDLActivity
         @Override public void run()
         {
             refreshLanController();
-            if (m_lan_resumed && m_lan_dialog != null)
-                m_lan_handler.postDelayed(this, 2000);
+            if (m_lan_resumed && !isFinishing())
+                m_lan_handler.postDelayed(this,
+                    m_lan_server == null ? LAN_RETRY_MS : LAN_REFRESH_MS);
         }
     };
     // ------------------------------------------------------------------------
@@ -119,6 +134,7 @@ public class SuperTuxKartActivity extends SDLActivity
     private native static void addDNSSrvRecords(String name, int weight);
     // ------------------------------------------------------------------------
     private native static void pauseRenderingJNI();
+    private native static void setLanControllerConnectedJNI(boolean connected);
     // ------------------------------------------------------------------------
     private void showExtractProgressPrivate()
     {
@@ -234,6 +250,11 @@ public class SuperTuxKartActivity extends SDLActivity
         m_bottom_y = m_intial_orientation = 0;
         m_top_padding = m_bottom_padding = m_left_padding = m_right_padding =
             0.0f;
+        if (!mBrokenLibraries && mLayout instanceof RelativeLayout)
+        {
+            m_lan_overlay = new LanControllerOverlay(this);
+            mLayout.addView(m_lan_overlay, m_lan_overlay.layoutInGame());
+        }
         final View root = getWindow().getDecorView().findViewById(
             android.R.id.content);
         root.getViewTreeObserver().addOnGlobalLayoutListener(new
@@ -319,9 +340,17 @@ public class SuperTuxKartActivity extends SDLActivity
     public void onResume()
     {
         super.onResume();
-        m_lan_resumed = true;
-        if (m_lan_enabled)
-            refreshLanController();
+        m_lan_resumed = !mBrokenLibraries;
+        if (m_lan_resumed)
+            m_lan_refresh.run();
+    }
+    // ------------------------------------------------------------------------
+    @Override
+    public void onConfigurationChanged(Configuration configuration)
+    {
+        super.onConfigurationChanged(configuration);
+        if (m_lan_overlay != null)
+            m_lan_overlay.setLayoutParams(m_lan_overlay.layoutInGame());
     }
     // ------------------------------------------------------------------------
     @Override
@@ -338,16 +367,25 @@ public class SuperTuxKartActivity extends SDLActivity
     protected void onDestroy()
     {
         stopLanController();
+        if (m_lan_overlay != null && m_lan_overlay.getParent() instanceof ViewGroup)
+            ((ViewGroup)m_lan_overlay.getParent()).removeView(m_lan_overlay);
+        m_lan_overlay = null;
         super.onDestroy();
     }
     // ------------------------------------------------------------------------
     private void stopLanController()
     {
         m_lan_resumed = false;
-        m_lan_handler.removeCallbacksAndMessages(null);
         closeLanServer();
+        m_lan_handler.removeCallbacksAndMessages(null);
+        if (m_lan_overlay != null)
+            m_lan_overlay.hideImmediately();
         if (m_lan_dialog != null)
-            m_lan_dialog.dismiss();
+        {
+            LanControllerDialog dialog = m_lan_dialog;
+            m_lan_dialog = null;
+            dialog.dismiss();
+        }
         clearTvKeyboard();
     }
     // ------------------------------------------------------------------------
@@ -359,6 +397,7 @@ public class SuperTuxKartActivity extends SDLActivity
             m_lan_server.close();
             m_lan_server = null;
         }
+        setLanConnections(0);
         releaseLanKeys();
     }
     // ------------------------------------------------------------------------
@@ -369,7 +408,6 @@ public class SuperTuxKartActivity extends SDLActivity
         {
             if (canHandleLanKeys() && m_lan_dialog == null)
             {
-                m_lan_enabled = true;
                 clearTvKeyboard();
                 LanControllerDialog dialog = new LanControllerDialog(this);
                 m_lan_dialog = dialog;
@@ -378,10 +416,10 @@ public class SuperTuxKartActivity extends SDLActivity
                     if (m_lan_dialog == dialog)
                     {
                         m_lan_dialog = null;
-                        m_lan_handler.removeCallbacks(m_lan_refresh);
+                        updateLanViews();
                     }
                 });
-                m_lan_refresh.run();
+                refreshLanController();
                 dialog.show();
             }
         });
@@ -402,12 +440,11 @@ public class SuperTuxKartActivity extends SDLActivity
     // ------------------------------------------------------------------------
     private void refreshLanController()
     {
-        if (!m_lan_enabled || !m_lan_resumed || !isSdlReady()) return;
-        boolean noNetwork = false;
+        if (!m_lan_resumed || isFinishing() || isDestroyed()) return;
         try
         {
             Inet4Address address = LanControllerServer.findLanAddress();
-            noNetwork = address == null;
+            m_lan_no_network = address == null;
             if (m_lan_server != null && (m_lan_server.isClosed() ||
                 !m_lan_server.address().equals(address)))
                 closeLanServer();
@@ -421,58 +458,125 @@ public class SuperTuxKartActivity extends SDLActivity
                 }
                 final int generation = ++m_lan_generation;
                 m_lan_server = new LanControllerServer(address, m_lan_approved_page,
-                    m_lan_play_page, new LanInputBridge.Listener()
+                    m_lan_play_page, (command, down) -> m_lan_handler.post(() ->
+                        {
+                            if (m_lan_resumed && m_lan_generation == generation)
+                                handleLanKey(command, down);
+                        }), m_lan_racing);
+                m_lan_server.addConnectionListener(count -> m_lan_handler.post(() ->
+                {
+                    if (m_lan_resumed && m_lan_generation == generation)
                     {
-                        @Override public void onInput(LanInputBridge.Command command, boolean down)
-                        {
-                            m_lan_handler.post(() ->
-                            {
-                                if (m_lan_resumed && m_lan_generation == generation)
-                                    handleLanKey(command, down);
-                            });
-                        }
-
-                        @Override public void onConnectionsChanged(int count)
-                        {
-                            m_lan_handler.post(() ->
-                            {
-                                if (m_lan_generation == generation)
-                                    updateLanDialog(false);
-                            });
-                        }
-                    });
+                        int previous = m_lan_connections;
+                        setLanConnections(count);
+                        if (LanControllerControls.dismissPairing(m_lan_dialog != null, previous,
+                                                                 count, false))
+                            dismissLanDialogForPhone();
+                        updateLanViews();
+                    }
+                }));
+                m_lan_start_error_reported = false;
             }
         }
         catch (IOException e)
         {
-            Log.w("STK", "LAN controller could not start", e);
+            if (!m_lan_start_error_reported)
+            {
+                Log.w("STK", "LAN controller could not start", e);
+                m_lan_start_error_reported = true;
+            }
         }
-        updateLanDialog(noNetwork);
+        updateLanViews();
     }
     // ------------------------------------------------------------------------
-    private void updateLanDialog(boolean noNetwork)
+    private void updateLanViews()
     {
-        if (m_lan_dialog == null) return;
+        if (!m_lan_resumed) return;
         LanControllerServer server = m_lan_server;
-        String url = server == null ? null :
+        boolean listening = server != null && !server.isClosed();
+        String url = !listening ? null :
             "http://" + server.address().getHostAddress() + ":" + server.port() + "/play";
-        m_lan_dialog.update(url, server == null ? 0 : server.connectionCount(), noNetwork);
+        int connections = listening ? server.connectionCount() : 0;
+        boolean dialogOpen = m_lan_dialog != null;
+        if (m_lan_overlay != null)
+            m_lan_overlay.update(url, connections, dialogOpen);
+        if (dialogOpen)
+            m_lan_dialog.update(url, connections, m_lan_no_network);
+    }
+    // ------------------------------------------------------------------------
+    /** Called by STK on a transition between driving and menu input. */
+    public void setLanControllerRaceMode(boolean racing)
+    {
+        runOnUiThread(() ->
+        {
+            if (m_lan_racing == racing || isDestroyed()) return;
+            releaseLanKeys();
+            m_lan_racing = racing;
+            if (m_lan_server != null)
+                m_lan_server.setRacing(racing);
+        });
+    }
+    // ------------------------------------------------------------------------
+    private void setLanConnections(int count)
+    {
+        boolean changed = (m_lan_connections > 0) != (count > 0);
+        m_lan_connections = count;
+        if (changed && m_lan_native_ready && isSdlReady())
+            setLanControllerConnectedJNI(count > 0);
+        if (count == 0)
+        {
+            m_lan_focus_queue.clear();
+            m_lan_returning_focus = false;
+        }
+    }
+    // ------------------------------------------------------------------------
+    private void dismissLanDialogForPhone()
+    {
+        LanControllerDialog dialog = m_lan_dialog;
+        m_lan_dialog = null;
+        m_lan_returning_focus = !hasWindowFocus();
+        dialog.dismiss();
+        updateLanViews();
+    }
+    // ------------------------------------------------------------------------
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus)
+    {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && m_lan_returning_focus)
+        {
+            m_lan_returning_focus = false;
+            while (!m_lan_focus_queue.isEmpty())
+                m_lan_focus_queue.removeFirst().run();
+        }
     }
     // ------------------------------------------------------------------------
     private void handleLanKey(LanInputBridge.Command command, boolean down)
     {
-        if (down && !canHandleLanKeys()) return;
-        if (m_lan_dialog != null && m_lan_dialog.isShowing())
+        if (down && (!m_lan_resumed || !m_lan_native_ready || !isSdlReady())) return;
+        if (LanControllerControls.dismissPairing(m_lan_dialog != null, m_lan_connections,
+                                                 m_lan_connections, down))
+            dismissLanDialogForPhone();
+        if (m_lan_returning_focus)
         {
-            if (down && (command == LanInputBridge.Command.DPAD_OK ||
-                         command == LanInputBridge.Command.BACK))
-                m_lan_dialog.dismiss();
+            if (m_lan_focus_queue.size() >= 32)
+                m_lan_focus_queue.clear();
+            else
+                m_lan_focus_queue.addLast(() -> handleLanKey(command, down));
             return;
         }
         if (down && !hasWindowFocus()) return;
+        if (down && !canSendGameKeys())
+        {
+            if (command == LanInputBridge.Command.BACK || command == LanInputBridge.Command.PAUSE)
+                hideKeyboardNative(false);
+            return;
+        }
+        LanInputBridge.Command effective = LanControllerControls.forMode(command, m_lan_racing);
+        if (effective == null) return;
         if (down ? !m_lan_commands.add(command) : !m_lan_commands.remove(command)) return;
 
-        int key = lanKeyCode(command);
+        int key = lanKeyCode(effective);
         int count = m_lan_keys.get(key);
         if (down)
         {
@@ -519,6 +623,7 @@ public class SuperTuxKartActivity extends SDLActivity
         }
         m_lan_keys.clear();
         m_lan_commands.clear();
+        m_lan_focus_queue.clear();
     }
     // ------------------------------------------------------------------------
     private void clearTvKeyboard()
@@ -543,7 +648,7 @@ public class SuperTuxKartActivity extends SDLActivity
     // ------------------------------------------------------------------------
     private boolean canHandleLanKeys()
     {
-        return m_lan_resumed && canSendGameKeys();
+        return m_lan_resumed && m_lan_native_ready && canSendGameKeys();
     }
     // ------------------------------------------------------------------------
     private boolean canHandleTvKeys()
@@ -817,23 +922,28 @@ public class SuperTuxKartActivity extends SDLActivity
     // ------------------------------------------------------------------------
     public void hideSplashScreen()
     {
-        if (m_splash_screen != null)
+        // STK calls this after SDL, the input manager and the native GUI are initialized.
+        runOnUiThread(() ->
         {
-            m_splash_screen.animate().setDuration(200).alpha(0).setListener(
-            new AnimatorListenerAdapter()
+            if (isFinishing() || isDestroyed()) return;
+            m_lan_native_ready = true;
+            if (isSdlReady()) setLanControllerConnectedJNI(m_lan_connections > 0);
+            if (m_splash_screen != null)
             {
-                @Override
-                public void onAnimationEnd(Animator animation)
+                final ImageView splash = m_splash_screen;
+                splash.animate().setDuration(200).alpha(0).setListener(new AnimatorListenerAdapter()
                 {
-                    if (m_splash_screen.getParent() instanceof ViewGroup)
+                    @Override
+                    public void onAnimationEnd(Animator animation)
                     {
-                        ViewGroup view = (ViewGroup)m_splash_screen.getParent();
-                        view.removeView(m_splash_screen);
-                        m_splash_screen = null;
+                        if (splash.getParent() instanceof ViewGroup)
+                            ((ViewGroup)splash.getParent()).removeView(splash);
+                        if (m_splash_screen == splash)
+                            m_splash_screen = null;
                     }
-                }
-            });
-        }
+                });
+            }
+        });
     }
     // ------------------------------------------------------------------------
     @Override

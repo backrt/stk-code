@@ -7,6 +7,8 @@
 namespace AndroidLanController
 {
     void showDialog();
+    void publishRaceMode(bool racing);
+    bool hasConnectedPhone();
 }
 #endif
 

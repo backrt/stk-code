@@ -16,6 +16,7 @@
 //  Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "states_screens/race_gui_multitouch.hpp"
+#include "utils/android_lan_controller.hpp"
 
 using namespace irr;
 
@@ -359,6 +360,9 @@ void RaceGUIMultitouch::draw(const AbstractKart* kart,
                              const core::vector2df &scaling)
 {
 #ifndef SERVER_ONLY
+#ifdef ANDROID
+    if (AndroidLanController::hasConnectedPhone()) return;
+#endif
     if (m_device == NULL)
         return;
 

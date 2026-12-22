@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import tarfile
 import xml.etree.ElementTree as ET
@@ -26,6 +27,9 @@ METADATA = {"files.txt", "has_assets.txt", ".nomedia"}
 PROFILES = ("full", "zh-en")
 LEAN_MARKER = "data/stk-asset-profile.zh-en"
 LAN_MARKER = "data/stk-tv-lan-controller"
+APPLICATION_ID = "com.backrt.kidskart"
+LAUNCHER_ACTIVITY = "org.supertuxkart.stk_dbg.SuperTuxKartActivity"
+BANNER_SIZES = {"xhdpi": (320, 180), "xxhdpi": (640, 360), "xxxhdpi": (960, 540)}
 CONTROLLER_RAW = ("tv_controller.html", "tv_controller_transport.js")
 APPROVED_CONTROLLER_SHA = "5a0c3783b168b08e991e70bbaf56ec048e53eba200a442e73704178f556bedd4"
 CONFIG = "data/stk_config.xml"
@@ -190,32 +194,73 @@ def controller_resources(checkout):
     return resources
 
 
+def aapt_dump(aapt2, section, archive):
+    dump = subprocess.run([aapt2, "dump", section, str(archive)],
+                          capture_output=True, text=True, encoding="utf-8")
+    if dump.returncode:
+        detail = dump.stderr.strip() or dump.stdout.strip() or f"exit {dump.returncode}"
+        raise ValueError(f"AAPT2 dump {section} failed: {detail}")
+    return dump.stdout
+
+
+def resource_files(dump):
+    name = None
+    for line in dump.splitlines():
+        entry = re.match(r"\s*resource\s+0x[0-9a-fA-F]+\s+(\S+)", line)
+        if entry:
+            name = entry[1].rsplit(":", 1)[-1]
+        elif name:
+            value = re.fullmatch(r"\s*\(([^)]*)\)\s+\(file\)\s+(res/\S+)(?:\s+.*)?", line)
+            if value:
+                yield name, value[1], value[2]
+
+
+def verify_tv_launcher(apk, archive, aapt2):
+    if not aapt2:
+        raise ValueError("AAPT2 is required to verify the APK package and TV launcher")
+    badging = aapt_dump(aapt2, "badging", archive)
+    package = re.search(r"^package: name='([^']+)'", badging, re.MULTILINE)
+    if package is None or package[1] != APPLICATION_ID:
+        actual = package[1] if package else "missing"
+        raise ValueError(f"Packaged application ID {actual} must be {APPLICATION_ID}")
+    launcher = re.search(r"^leanback-launchable-activity: name='([^']+)'[^\n]*\bbanner='([^']+)'",
+                         badging, re.MULTILINE)
+    if launcher is None or launcher[1] != LAUNCHER_ACTIVITY:
+        raise ValueError("Leanback launcher or its activity banner is missing or incorrect")
+
+    banners = {density: path for name, density, path in
+               resource_files(aapt_dump(aapt2, "resources", archive)) if name == "drawable/banner"}
+    if launcher[2] not in banners.values():
+        raise ValueError("Leanback launcher must use drawable/banner")
+    for density, dimensions in BANNER_SIZES.items():
+        path = banners.get(density)
+        if not path or path not in apk.namelist():
+            raise ValueError(f"Missing TV banner for {density}")
+        with apk.open(path) as stream:
+            header = stream.read(24)
+        if (len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR"
+                or struct.unpack(">II", header[16:24]) != dimensions):
+            width, height = dimensions
+            raise ValueError(f"TV banner for {density} must be a {width}x{height} PNG")
+
+
 def controller_resource_paths(archive, resources, aapt2):
     if not aapt2:
         return None
     try:
-        dump = subprocess.run([aapt2, "dump", "resources", str(archive)],
-                              capture_output=True, text=True, encoding="utf-8")
+        files = aapt_dump(aapt2, "resources", archive)
     except FileNotFoundError:
         return None
-    if dump.returncode:
-        detail = dump.stderr.strip() or dump.stdout.strip() or f"exit {dump.returncode}"
-        raise ValueError(f"AAPT2 resource dump failed: {detail}")
 
     names = {f"raw/{Path(name).stem}": name for name in resources}
     paths = {name: set() for name in resources}
     defaults = set()
-    current = None
-    for line in dump.stdout.splitlines():
-        entry = re.match(r"\s*resource\s+0x[0-9a-fA-F]+\s+(\S+)", line)
-        if entry:
-            current = names.get(entry[1].rsplit(":", 1)[-1])
-        elif current:
-            value = re.fullmatch(r"\s*\(([^)]*)\)\s+\(file\)\s+(res/\S+)(?:\s+.*)?", line)
-            if value:
-                paths[current].add(value[2])
-                if value[1] in ("", "default"):
-                    defaults.add(current)
+    for label, config, path in resource_files(files):
+        if label in names:
+            name = names[label]
+            paths[name].add(path)
+            if config in ("", "default"):
+                defaults.add(name)
     for label, name in names.items():
         if name not in defaults:
             raise ValueError(f"Missing LAN controller resource mapping: {label}")
@@ -285,12 +330,13 @@ def overlay(dest, checkout, version, profile):
     verify_assets(files, lambda path: (dest / path).read_bytes(), checkout, version, profile)
 
 
-def verify_apk(archive, checkout, version, abis, profile, staged_assets, aapt2=None):
+def verify_apk(archive, checkout, version, abis, profile, staged_assets, aapt2):
     with zipfile.ZipFile(archive) as apk:
         entries = set(apk.namelist())
         files = {path[len("assets/"):] for path in entries
                  if path.startswith("assets/") and not path.endswith("/")}
         verify_assets(files, lambda path: apk.read("assets/" + path), checkout, version, profile)
+        verify_tv_launcher(apk, archive, aapt2)
         verify_controller_resources(apk, archive, checkout, aapt2)
         if staged_assets is not None:
             for relative in (CONFIG, "files.txt"):
@@ -314,7 +360,7 @@ def main():
     parser.add_argument("--asset-profile", choices=PROFILES, default=os.getenv("ASSET_PROFILE") or "full")
     parser.add_argument("--staged-assets", type=Path)
     parser.add_argument("--aapt2", default=shutil.which("aapt2"),
-                        help="AAPT2 executable for verifying raw resource mappings")
+                        help="AAPT2 executable for verifying package, launcher and resource mappings")
     args = parser.parse_args()
     if args.asset_profile not in PROFILES:
         parser.error("ASSET_PROFILE must be full or zh-en")

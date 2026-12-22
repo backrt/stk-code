@@ -1,4 +1,4 @@
-# SuperTuxKart TV Kids Android build
+# Mini Kart TV Android build
 
 From the STK checkout:
 
@@ -6,7 +6,7 @@ From the STK checkout:
 bash android/tv-build/docker-build.sh
 ```
 
-The default produces an arm64-v8a `full-debug.apk` and `SHA256SUMS.txt` in the sibling `dist/` directory. Put official downloads in the sibling `downloads/` directory or let the builder fetch and check them. Both Docker and the **Android TV Kids APK** GitHub Actions workflow use the same Linux build entry point.
+The default produces `MiniKart-TV-1.5-arm64-v8a-full-debug.apk` and `SHA256SUMS.txt` in the sibling `dist/` directory. Put official downloads in the sibling `downloads/` directory or let the builder fetch and check them. Both Docker and the **Mini Kart TV APK** GitHub Actions workflow use the same Linux build entry point.
 
 The launcher reuses the existing Docker image and native dependency cache. The default base for a new image is Canonical's Ubuntu 24.04 image on AWS Public ECR, `public.ecr.aws/ubuntu/ubuntu:24.04`. Set `BASE_IMAGE` to override it and `TV_SKIP_IMAGE_BUILD=0` to rebuild an existing image.
 
@@ -22,26 +22,27 @@ To build a locally installable Release APK using the debug key in the writable G
 OFFLINE=1 TV_SKIP_IMAGE_BUILD=1 ABIS=arm64-v8a,armeabi-v7a \
   ASSETS_MODE=official-apk ASSET_PROFILE=zh-en BUILD_TYPE=release RELEASE_SIGNING_MODE=debug \
   bash android/tv-build/docker-build.sh
-adb install -r ../dist/SuperTuxKart-TV-Kids-1.5-arm64-v8a_armeabi-v7a-zh-en-release-devsigned.apk
+adb install -r ../dist/MiniKart-TV-1.5-arm64-v8a_armeabi-v7a-zh-en-release-devsigned.apk
 ```
 
-The default application ID for this APK is `org.stktvkids.game.devsigned`.
+All variants use application ID `com.backrt.kidskart`. An APK signed with a different key cannot update an existing install with this ID. Android treats this ID as a separate app from earlier packages and gives it its own app data. To launch the main activity with ADB, use `adb shell am start -n com.backrt.kidskart/org.supertuxkart.stk_dbg.SuperTuxKartActivity`.
 
 ## LAN phone controller
 
-On the TV, open **Options → General → Use phone as controller** or press **Menu** or **Info** on the remote. Scan with the phone camera or WeChat on the same network. The dialog displays the URL and 1P connection status. Press **OK** or **Back** on the TV remote or phone to dismiss it.
+Scan the top-right pairing card with the phone camera or WeChat on the same network. It hides when a phone connects and returns when all phones disconnect. To enlarge the QR code, use **Use phone as controller** in the main menu, pause menu, or general options, or press **Menu** or **Info** on the remote. Press **OK** or **Back** on the TV remote or phone to dismiss the dialog.
 
-Both asset profiles package the approved page and the controller JavaScript in Android raw resources. `/` and `/index.html` return the exact approved HTML. The QR opens `/play`, which uses the same HTML and CSS with background release and heartbeat handling. The server starts on demand and binds to the selected private IPv4 address on ports 8765–8775. It shares the TV's 1P keyboard input and works offline over the local network.
+Both asset profiles package the approved page and the controller JavaScript in Android raw resources. `/` and `/index.html` return the exact approved HTML. The QR opens `/play`, which uses the same HTML and CSS with background release and heartbeat handling. The server starts while the game is in the foreground and binds to the selected private IPv4 address on ports 8765–8775. It shares the TV's 1P keyboard input and works offline over the local network.
 
-The build checks the approved SHA-256, the APK bytes of both raw resources, the options UI and Simplified Chinese overlays, and the marker that refreshes the menu on existing installs.
+The build checks the package ID, Leanback activity and all three TV banner sizes. It also checks the approved SHA-256, the APK bytes of both raw resources, the options UI and Simplified Chinese overlays, and the marker that refreshes the menu on existing installs.
 
-Run the host QR and socket tests from the STK checkout with JDK 17 or 21:
+Run the host overlay, QR and socket tests from the STK checkout with JDK 17 or 21.
 
 ```bash
 test_dir=$(mktemp -d)
 javac --release 17 -d "$test_dir" \
-  android/src/main/java/{QrCodeEncoder,LanInputBridge,LanControllerServer}.java tests/android/*.java
+  android/src/main/java/{QrCodeEncoder,QrModuleLayout,LanControllerOverlayState,LanControllerControls,LanInputBridge,LanControllerServer}.java tests/android/*.java
 java -cp "$test_dir" org.stk.controller.QrCodeEncoderTest
+java -cp "$test_dir" org.stk.controller.LanControllerOverlayTest
 java -cp "$test_dir" org.stk.controller.LanControllerServerTest .
 ```
 

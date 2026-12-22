@@ -5,8 +5,22 @@
 #ifdef ANDROID
 #include <SDL_system.h>
 #include <jni.h>
+#include <atomic>
 
-void AndroidLanController::showDialog()
+static std::atomic<bool> phone_connected(false);
+
+extern "C" JNIEXPORT void JNICALL setLanControllerConnectedJNI(
+    JNIEnv*, jclass, jboolean connected)
+{
+    phone_connected.store(connected, std::memory_order_relaxed);
+}
+
+bool AndroidLanController::hasConnectedPhone()
+{
+    return phone_connected.load(std::memory_order_relaxed);
+}
+
+static void callActivity(const char* name, const char* signature, const jvalue* args)
 {
     auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
     if (!env)
@@ -18,10 +32,9 @@ void AndroidLanController::showDialog()
     jclass activity_class = env->GetObjectClass(activity);
     if (activity_class)
     {
-        jmethodID show_dialog = env->GetMethodID(activity_class,
-            "showLanControllerDialog", "()V");
-        if (show_dialog)
-            env->CallVoidMethod(activity, show_dialog);
+        const jmethodID method = env->GetMethodID(activity_class, name, signature);
+        if (method)
+            env->CallVoidMethodA(activity, method, args);
         env->DeleteLocalRef(activity_class);
     }
     if (env->ExceptionCheck())
@@ -30,5 +43,17 @@ void AndroidLanController::showDialog()
         env->ExceptionClear();
     }
     env->DeleteLocalRef(activity);
+}
+
+void AndroidLanController::showDialog()
+{
+    callActivity("showLanControllerDialog", "()V", nullptr);
+}
+
+void AndroidLanController::publishRaceMode(bool racing)
+{
+    jvalue arg;
+    arg.z = racing;
+    callActivity("setLanControllerRaceMode", "(Z)V", &arg);
 }
 #endif

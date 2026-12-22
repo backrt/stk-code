@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">萌宠卡丁车</string>
+    <string name="phone_controller_title">%1$s · 手机手柄</string>
+</resources>

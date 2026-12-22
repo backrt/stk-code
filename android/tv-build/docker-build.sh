@@ -11,6 +11,8 @@ offline=${OFFLINE:-0}
 image_build=${TV_SKIP_IMAGE_BUILD:-auto}
 export ASSET_PROFILE=${ASSET_PROFILE:-full}
 export RELEASE_SIGNING_MODE=${RELEASE_SIGNING_MODE:-keystore}
+export APPLICATION_ID=${APPLICATION_ID:-com.backrt.kidskart}
+[[ "$APPLICATION_ID" == com.backrt.kidskart ]] || { echo 'APPLICATION_ID must be com.backrt.kidskart.' >&2; exit 1; }
 
 if [[ "${1:-}" == --dry-run ]]; then
     exec bash "$here/build-android-tv-apk.sh" "$@"

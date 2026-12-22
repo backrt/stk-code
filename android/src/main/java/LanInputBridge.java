@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.stk.controller;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 /** Tracks each peer's holds and emits edges for the shared 1P keyboard. */
 public final class LanInputBridge {
@@ -16,27 +19,52 @@ public final class LanInputBridge {
             for (Command command : values()) {
                 NAMES.put(command.name().toLowerCase(java.util.Locale.ROOT), command);
             }
+            NAMES.put("menu", PAUSE);
         }
 
         static Command fromWire(String name) { return NAMES.get(name); }
     }
 
-    public interface Listener {
-        void onInput(Command command, boolean down);
+    public interface ConnectionListener {
         void onConnectionsChanged(int count);
     }
 
+    public interface Listener extends ConnectionListener {
+        void onInput(Command command, boolean down);
+        @Override default void onConnectionsChanged(int count) {}
+    }
+
     private final Listener listener;
+    private final Set<ConnectionListener> connectionListeners = new LinkedHashSet<>();
     private final Map<Object, EnumSet<Command>> peers = new HashMap<>();
     private final int[] holds = new int[Command.values().length];
     private boolean closed;
 
-    public LanInputBridge(Listener listener) { this.listener = listener; }
+    public LanInputBridge(Listener listener) {
+        this.listener = listener;
+        connectionListeners.add(listener);
+    }
+
+    // Callbacks are serialized with connection changes. UI observers must post to the main thread.
+    synchronized void addConnectionListener(ConnectionListener observer) {
+        if (!closed && connectionListeners.add(observer)) observer.onConnectionsChanged(peers.size());
+    }
+
+    synchronized void removeConnectionListener(ConnectionListener observer) {
+        connectionListeners.remove(observer);
+    }
+
+    private void broadcastConnectionCount() {
+        int count = peers.size();
+        for (ConnectionListener observer : new ArrayList<>(connectionListeners)) {
+            observer.onConnectionsChanged(count);
+        }
+    }
 
     synchronized boolean connect(Object peer) {
         if (closed) return false;
         peers.put(peer, EnumSet.noneOf(Command.class));
-        listener.onConnectionsChanged(peers.size());
+        broadcastConnectionCount();
         return true;
     }
 
@@ -61,7 +89,7 @@ public final class LanInputBridge {
         if (!peers.containsKey(peer)) return;
         release(peer);
         peers.remove(peer);
-        listener.onConnectionsChanged(peers.size());
+        broadcastConnectionCount();
     }
 
     synchronized int connectionCount() { return peers.size(); }
@@ -71,7 +99,8 @@ public final class LanInputBridge {
         for (Object peer : peers.keySet()) release(peer);
         if (!peers.isEmpty()) {
             peers.clear();
-            listener.onConnectionsChanged(0);
+            broadcastConnectionCount();
         }
+        connectionListeners.clear();
     }
 }
