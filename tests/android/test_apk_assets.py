@@ -2,10 +2,12 @@
 
 import importlib.util
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 
@@ -15,7 +17,16 @@ SPEC = importlib.util.spec_from_file_location(
 assets = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(assets)
 
-RESOURCE_DUMP = """+Binary APK
+MENU_PATHS = (
+    "data/gui/screens/main_menu.stkgui",
+    "data/gui/screens/options/options_general.stkgui",
+    "data/gui/dialogs/race_paused_dialog.stkgui",
+    "data/gui/dialogs/online/network_ingame_dialog.stkgui",
+    "data/gui/dialogs/overworld_dialog.stkgui",
+)
+
+RESOURCE_DUMP = """\
+Binary APK
 Package name=org.stktvkids.game.devsigned id=7f
   type raw id=02 entryCount=2
     resource 0x7f020000 raw/tv_controller
@@ -108,6 +119,86 @@ class ControllerApkTest(unittest.TestCase):
     @staticmethod
     def dump(output):
         return subprocess.CompletedProcess([], 0, output, "")
+
+
+class ControllerMenuOverlayTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.archive = self.root / "controller.apk"
+        self.staged = self.root / "assets"
+        self.controller = assets.controller_resources(CHECKOUT)
+
+    def stage(self, profile):
+        files = {
+            "data/tracks/fixture/track.xml": b"<track/>",
+            "data/karts/fixture/kart.xml": b"<kart/>",
+            assets.CONFIG: (CHECKOUT / assets.CONFIG).read_bytes(),
+            **{path: b"upstream asset" for path in (*MENU_PATHS, assets.CHINESE_PO)},
+        }
+        for font in (*assets.NORMAL_FONTS, assets.DIGIT_FONT):
+            files[f"data/ttf/{font}"] = b"font fixture"
+        for relative, data in files.items():
+            path = self.staged / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        assets.overlay(self.staged, CHECKOUT, "1.5", profile)
+
+    def package(self, profile, overrides=None):
+        overrides = overrides or {}
+        with ZipFile(self.archive, "w") as apk:
+            for path in self.staged.rglob("*"):
+                if path.is_file():
+                    relative = path.relative_to(self.staged).as_posix()
+                    apk.writestr("assets/" + relative, overrides.get(relative, path.read_bytes()))
+            for name, original in self.controller.items():
+                apk.writestr("res/raw/" + name, original)
+            apk.writestr("lib/arm64-v8a/libmain.so", b"native fixture")
+        assets.verify_apk(self.archive, CHECKOUT, "1.5", "arm64-v8a", profile, self.staged)
+
+    def test_packages_all_menu_entries_in_both_profiles(self):
+        for profile in ("full", "zh-en"):
+            with self.subTest(profile=profile):
+                self.staged = self.root / profile
+                self.stage(profile)
+                self.package(profile)
+                with ZipFile(self.archive) as apk:
+                    for path in MENU_PATHS:
+                        data = apk.read("assets/" + path)
+                        self.assertEqual(data, (CHECKOUT / path).read_bytes())
+                        button, = ET.fromstring(data).findall(".//*[@id='lan_controller']")
+                        self.assertEqual(button.attrib["text"], "Use phone as controller")
+                    self.assertIn('msgstr "手机扫码当手柄"'.encode(),
+                                  apk.read("assets/" + assets.CHINESE_PO))
+
+    def test_rejects_tampered_menu_and_translation_overlays(self):
+        self.stage("zh-en")
+        for path in (*MENU_PATHS, assets.CHINESE_PO):
+            with self.subTest(path=path):
+                with self.assertRaisesRegex(ValueError, f"Incorrect asset overlay: {re.escape(path)}"):
+                    self.package("zh-en", {path: b"upstream asset"})
+
+    def test_same_version_marker_changes_with_overlay_content(self):
+        copy = self.root / "checkout"
+        for relative in assets.OVERLAYS:
+            path = copy / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((CHECKOUT / relative).read_bytes())
+        original = assets.overlay_marker(CHECKOUT)
+        self.assertEqual(assets.overlay_marker(copy), original)
+        for relative in (*MENU_PATHS, assets.CHINESE_PO):
+            with self.subTest(path=relative):
+                path = copy / relative
+                contents = path.read_bytes()
+                path.write_bytes(contents + b"\n")
+                self.assertNotEqual(assets.overlay_marker(copy), original)
+                path.write_bytes(contents)
+        self.stage("zh-en")
+        self.assertTrue((self.staged / "data/supertuxkart.1.5").exists())
+        self.assertEqual((self.staged / assets.LAN_MARKER).read_bytes(), original)
+        with self.assertRaisesRegex(ValueError, "incorrect LAN controller overlay marker"):
+            self.package("zh-en", {assets.LAN_MARKER: b"1\n"})
 
 
 if __name__ == "__main__":

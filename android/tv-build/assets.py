@@ -14,12 +14,18 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 
-OVERLAYS = ("data/gui/screens/options/options_general.stkgui", "data/po/zh_CN.po")
+OVERLAYS = (
+    "data/gui/screens/main_menu.stkgui",
+    "data/gui/screens/options/options_general.stkgui",
+    "data/gui/dialogs/race_paused_dialog.stkgui",
+    "data/gui/dialogs/online/network_ingame_dialog.stkgui",
+    "data/gui/dialogs/overworld_dialog.stkgui",
+    "data/po/zh_CN.po",
+)
 METADATA = {"files.txt", "has_assets.txt", ".nomedia"}
 PROFILES = ("full", "zh-en")
 LEAN_MARKER = "data/stk-asset-profile.zh-en"
 LAN_MARKER = "data/stk-tv-lan-controller"
-LAN_MARKER_CONTENT = b"1\n"
 CONTROLLER_RAW = ("tv_controller.html", "tv_controller_transport.js")
 APPROVED_CONTROLLER_SHA = "5a0c3783b168b08e991e70bbaf56ec048e53eba200a442e73704178f556bedd4"
 CONFIG = "data/stk_config.xml"
@@ -138,17 +144,25 @@ def asset_index(files):
     return ("\n".join(sorted(entries | directories)) + "\n").encode("utf-8")
 
 
+def overlay_marker(checkout):
+    digest = hashlib.sha256()
+    for relative in OVERLAYS:
+        digest.update(relative.encode("utf-8") + b"\0")
+        digest.update(hashlib.sha256((checkout / relative).read_bytes()).digest())
+    return (digest.hexdigest() + "\n").encode("ascii")
+
+
 def verify_assets(files, read, checkout, version, profile):
     if read("files.txt") != asset_index(files):
         raise ValueError("Asset index does not exactly match the packaged files and directories")
     for relative in OVERLAYS:
-        if read(relative) != (checkout / relative).read_bytes():
+        if relative not in files or read(relative) != (checkout / relative).read_bytes():
             raise ValueError(f"Incorrect asset overlay: {relative}")
     marker = f"data/supertuxkart.{version}"
     if marker not in files or read("has_assets.txt") != b"has_assets\n":
         raise ValueError("Missing asset version or extraction marker")
-    if LAN_MARKER not in files or read(LAN_MARKER) != LAN_MARKER_CONTENT:
-        raise ValueError("Missing LAN controller overlay marker")
+    if LAN_MARKER not in files or read(LAN_MARKER) != overlay_marker(checkout):
+        raise ValueError("Missing or incorrect LAN controller overlay marker")
 
     fonts = font_config(read(CONFIG))
     if profile == "full":
@@ -261,7 +275,7 @@ def overlay(dest, checkout, version, profile):
         if re.fullmatch(r"supertuxkart\.\d[\w.-]*", marker.name) and marker.is_file():
             marker.unlink()
     (data / f"supertuxkart.{version}").touch()
-    (dest / LAN_MARKER).write_bytes(LAN_MARKER_CONTENT)
+    (dest / LAN_MARKER).write_bytes(overlay_marker(checkout))
     apply_profile(dest, profile)
     (dest / "has_assets.txt").write_text("has_assets\n", encoding="utf-8")
     (dest / ".nomedia").touch()

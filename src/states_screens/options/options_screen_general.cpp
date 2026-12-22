@@ -24,14 +24,10 @@
 #include "states_screens/dialogs/download_assets.hpp"
 #include "states_screens/dialogs/message_dialog.hpp"
 #include "states_screens/main_menu_screen.hpp"
+#include "utils/android_lan_controller.hpp"
 #include "utils/extract_mobile_assets.hpp"
 
 #include <IrrlichtDevice.h>
-
-#if defined(ANDROID) && !defined(SERVER_ONLY)
-#include <SDL_system.h>
-#include <jni.h>
-#endif
 
 using namespace GUIEngine;
 using namespace Online;
@@ -84,14 +80,10 @@ void OptionsScreenGeneral::init()
     auto_items->setState(UserConfigParams::m_kids_auto_items);
     auto_items->setActive(kids->getState());
 
+#ifndef ANDROID
     if (auto* lan_controller = getWidget("lan_controller"))
-    {
-#if defined(ANDROID) && !defined(SERVER_ONLY)
-        lan_controller->setVisible(SDL_IsAndroidTV());
-#else
         lan_controller->setVisible(false);
 #endif
-    }
 
     OptionsCommon::setTabStatus();
 
@@ -207,26 +199,9 @@ void OptionsScreenGeneral::eventCallback(Widget* widget, const std::string& name
             getWidget<CheckBoxWidget>(name.c_str())->getState();
     }
 #ifdef ANDROID
-    else if (name == "lan_controller" && SDL_IsAndroidTV())
+    else if (name == "lan_controller")
     {
-        auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
-        if (!env)
-            return;
-        auto activity = static_cast<jobject>(SDL_AndroidGetActivity());
-        if (!activity)
-            return;
-        jclass activity_class = env->GetObjectClass(activity);
-        jmethodID show_dialog = env->GetMethodID(activity_class,
-            "showLanControllerDialog", "()V");
-        if (show_dialog)
-            env->CallVoidMethod(activity, show_dialog);
-        if (env->ExceptionCheck())
-        {
-            env->ExceptionDescribe();
-            env->ExceptionClear();
-        }
-        env->DeleteLocalRef(activity_class);
-        env->DeleteLocalRef(activity);
+        AndroidLanController::showDialog();
     }
 #endif
 #ifdef MOBILE_STK

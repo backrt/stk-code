@@ -362,12 +362,12 @@ public class SuperTuxKartActivity extends SDLActivity
         releaseLanKeys();
     }
     // ------------------------------------------------------------------------
-    /** Called by STK's general options screen via JNI. */
+    /** Called by STK's menus via JNI. */
     public void showLanControllerDialog()
     {
         runOnUiThread(() ->
         {
-            if (m_lan_resumed && canHandleTvKeys() && m_lan_dialog == null)
+            if (canHandleLanKeys() && m_lan_dialog == null)
             {
                 m_lan_enabled = true;
                 clearTvKeyboard();
@@ -402,7 +402,7 @@ public class SuperTuxKartActivity extends SDLActivity
     // ------------------------------------------------------------------------
     private void refreshLanController()
     {
-        if (!m_lan_enabled || !m_lan_resumed) return;
+        if (!m_lan_enabled || !m_lan_resumed || !isSdlReady()) return;
         boolean noNetwork = false;
         try
         {
@@ -461,6 +461,7 @@ public class SuperTuxKartActivity extends SDLActivity
     // ------------------------------------------------------------------------
     private void handleLanKey(LanInputBridge.Command command, boolean down)
     {
+        if (down && !canHandleLanKeys()) return;
         if (m_lan_dialog != null && m_lan_dialog.isShowing())
         {
             if (down && (command == LanInputBridge.Command.DPAD_OK ||
@@ -468,7 +469,7 @@ public class SuperTuxKartActivity extends SDLActivity
                 m_lan_dialog.dismiss();
             return;
         }
-        if (down && (!canHandleTvKeys() || !hasWindowFocus())) return;
+        if (down && !hasWindowFocus()) return;
         if (down ? !m_lan_commands.add(command) : !m_lan_commands.remove(command)) return;
 
         int key = lanKeyCode(command);
@@ -497,7 +498,8 @@ public class SuperTuxKartActivity extends SDLActivity
         case STEER_RIGHT: case DPAD_RIGHT: return KeyEvent.KEYCODE_DPAD_RIGHT;
         case ACCEL: case DPAD_UP: return KeyEvent.KEYCODE_DPAD_UP;
         case BRAKE: case DPAD_DOWN: return KeyEvent.KEYCODE_DPAD_DOWN;
-        case FIRE: case DPAD_OK: return KeyEvent.KEYCODE_ENTER;
+        case FIRE: return KeyEvent.KEYCODE_SPACE;
+        case DPAD_OK: return KeyEvent.KEYCODE_ENTER;
         case NITRO: return KeyEvent.KEYCODE_N;
         case DRIFT: return KeyEvent.KEYCODE_V;
         case RESCUE: return KeyEvent.KEYCODE_DEL;
@@ -527,16 +529,40 @@ public class SuperTuxKartActivity extends SDLActivity
         m_remote_keys.clear();
     }
     // ------------------------------------------------------------------------
-    private boolean canHandleTvKeys()
+    private boolean isSdlReady()
     {
-        return m_android_tv && mSDLThread != null && !isFinishing() &&
+        return !mBrokenLibraries && mSDLThread != null && !isFinishing() && !isDestroyed();
+    }
+    // ------------------------------------------------------------------------
+    private boolean canSendGameKeys()
+    {
+        return isSdlReady() &&
             (m_stk_edittext == null || !m_stk_edittext.hasFocus()) &&
             !SDLActivity.isScreenKeyboardShown();
+    }
+    // ------------------------------------------------------------------------
+    private boolean canHandleLanKeys()
+    {
+        return m_lan_resumed && canSendGameKeys();
+    }
+    // ------------------------------------------------------------------------
+    private boolean canHandleTvKeys()
+    {
+        return m_android_tv && canSendGameKeys();
     }
     // ------------------------------------------------------------------------
     @Override
     public boolean dispatchKeyEvent(KeyEvent event)
     {
+        int key = event.getKeyCode();
+        if ((key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_INFO) &&
+            canHandleLanKeys())
+        {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled())
+                showLanControllerDialog();
+            return true;
+        }
+
         // SDL treats DPAD-only devices as joysticks as well. Route their
         // remote keys through SDL's keyboard JNI, leaving gamepads to SDL.
         InputDevice device = event.getDevice();
@@ -549,14 +575,8 @@ public class SuperTuxKartActivity extends SDLActivity
             return super.dispatchKeyEvent(event);
         }
 
-        int key = event.getKeyCode();
         switch (key)
         {
-        case KeyEvent.KEYCODE_MENU:
-        case KeyEvent.KEYCODE_INFO:
-            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled())
-                showLanControllerDialog();
-            return true;
         case KeyEvent.KEYCODE_DPAD_CENTER:
             key = KeyEvent.KEYCODE_ENTER;
             break;

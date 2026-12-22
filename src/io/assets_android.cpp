@@ -22,12 +22,33 @@
 
 #include <cassert>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 
 #ifdef ANDROID
 #include <SDL_system.h>
 #include <sys/statfs.h> 
 #include <jni.h>
+
+// Marker files are empty or contain one short revision line.
+static bool assetMarkerChanged(const std::string& installed_path,
+                               const std::string& relative)
+{
+    std::ifstream installed(installed_path + "/" + relative, std::ios::binary);
+    SDL_RWops* asset = SDL_RWFromFile(relative.c_str(), "rb");
+    if (!asset)
+        return installed.is_open();
+
+    char expected[128], cached[128];
+    const size_t size = SDL_RWread(asset, expected, 1, sizeof(expected));
+    SDL_RWclose(asset);
+    if (!installed || size == sizeof(expected))
+        return true;
+
+    installed.read(cached, sizeof(cached));
+    return installed.bad() || static_cast<size_t>(installed.gcount()) != size ||
+           std::memcmp(expected, cached, size) != 0;
+}
 #endif
 
 //-----------------------------------------------------------------------------
@@ -210,24 +231,12 @@ void AssetsAndroid::init()
                   "extracting assets...");
     }
 
-    // TV builds can change the asset profile or add GUI overlays without a
-    // STK_VERSION bump. Refresh extracted data while keeping the existing home.
+    // Changes to the asset profile or GUI overlays can keep the same
+    // STK_VERSION. Refresh extracted data while keeping the existing home.
     if (!needs_extract_data)
     {
-        const char* const markers[] = { LEAN_PROFILE_MARKER, "stk-tv-lan-controller" };
-        for (const char* name : markers)
-        {
-            const std::string relative = std::string("data/") + name;
-            SDL_RWops* marker = SDL_RWFromFile(relative.c_str(), "r");
-            const bool in_apk = marker != nullptr;
-            if (marker)
-                SDL_RWclose(marker);
-            if (in_apk != m_file_manager->fileExists(m_stk_dir + "/" + relative))
-            {
-                needs_extract_data = true;
-                break;
-            }
-        }
+        needs_extract_data = assetMarkerChanged(m_stk_dir, std::string("data/") + LEAN_PROFILE_MARKER) ||
+                             assetMarkerChanged(m_stk_dir, "data/stk-tv-lan-controller");
     }
 
     if (!m_file_manager->checkAndCreateDirectoryP(m_stk_dir + "/home"))

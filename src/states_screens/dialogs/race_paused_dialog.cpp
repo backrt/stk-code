@@ -17,6 +17,8 @@
 
 #include "states_screens/dialogs/race_paused_dialog.hpp"
 
+#include "utils/android_lan_controller.hpp"
+
 #include <string>
 
 #include "audio/music_manager.hpp"
@@ -200,6 +202,9 @@ RacePausedDialog::~RacePausedDialog()
 
 void RacePausedDialog::loadedFromFile()
 {
+#ifndef ANDROID
+    getWidget<RibbonWidget>("backbtnribbon")->removeChildNamed("lan_controller");
+#endif
     // disable the "restart" button in GPs
     if (RaceManager::get()->getMajorMode() == RaceManager::MAJOR_MODE_GRAND_PRIX)
     {
@@ -289,6 +294,13 @@ GUIEngine::EventPropagation
             ModalDialog::dismiss();
             return GUIEngine::EVENT_BLOCK;
         }
+#ifdef ANDROID
+        else if (selection == "lan_controller")
+        {
+            AndroidLanController::showDialog();
+            return GUIEngine::EVENT_BLOCK;
+        }
+#endif
         else if (selection == "touch_device")
         {
             IrrlichtDevice* irrlicht_device = irr_driver->getDevice();

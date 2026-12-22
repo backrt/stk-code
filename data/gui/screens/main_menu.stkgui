@@ -10,6 +10,8 @@
             <icon-button id="new" width="128" height="128"
                          icon="gui/icons/menu_race.png" focus_icon="gui/icons/menu_race_focus.png"
                          I18N="Main menu button" text="Singleplayer" word_wrap="true"/>
+            <icon-button id="lan_controller" width="128" height="128" icon="gui/icons/options_input.png"
+                         I18N="Phone controller menu button" text="Use phone as controller" word_wrap="true"/>
             <icon-button id="multiplayer" width="128" height="128"
                          icon="gui/icons/menu_multi.png" focus_icon="gui/icons/menu_multi_focus.png"
                          I18N="Main menu button" text="Splitscreen Multiplayer" word_wrap="true"/>

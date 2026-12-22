@@ -43,7 +43,7 @@ msgstr "儿童模式下自动使用道具"
 msgid "Changes take effect in the next race."
 msgstr "更改将在下一场比赛中生效。"
 
-#. I18N: In the general settings
+#. I18N: Phone controller button in the main, paused and general settings menus
 msgid "Use phone as controller"
 msgstr "手机扫码当手柄"
 

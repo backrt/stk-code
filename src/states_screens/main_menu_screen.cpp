@@ -64,6 +64,7 @@
 #include "states_screens/dialogs/message_dialog.hpp"
 #include "tracks/track_manager.hpp"
 #include "tracks/track.hpp"
+#include "utils/android_lan_controller.hpp"
 #include "utils/string_utils.hpp"
 #include "utils/translation.hpp"
 #include "main_loop.hpp"
@@ -94,6 +95,10 @@ void MainMenuScreen::loadedFromFile()
     
     RibbonWidget* rw_top = getWidget<RibbonWidget>("menu_toprow");
     assert(rw_top != NULL);
+
+#ifndef ANDROID
+    rw_top->removeChildNamed("lan_controller");
+#endif
     
     if (track_manager->getTrack("overworld") == NULL ||
         track_manager->getTrack("introcutscene") == NULL ||
@@ -551,6 +556,12 @@ void MainMenuScreen::eventCallback(Widget* widget, const std::string& name,
         s->setFromOverworld(false);
         s->push();
     }
+#ifdef ANDROID
+    else if (selection == "lan_controller")
+    {
+        AndroidLanController::showDialog();
+    }
+#endif
     else if (selection == "options")
     {
         OptionsScreenGeneral::getInstance()->push();
