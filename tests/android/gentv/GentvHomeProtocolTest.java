@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.supertuxkart.stk_dbg;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -9,16 +10,38 @@ public final class GentvHomeProtocolTest
 {
     private static final String VIEW = "android.intent.action.VIEW";
     private static final String MAIN = "android.intent.action.MAIN";
+    private static final String PACKAGE = "com.backrt.kidskart";
+    private static final String ACTIVITY = "org.supertuxkart.stk_dbg.SuperTuxKartActivity";
+    // Distinct test resource IDs, independent of any particular APK's table.
+    private static final GentvHomeProtocol.Artwork ARTWORK = new GentvHomeProtocol.Artwork(
+        0x7f020100, 0x7f020101, 0x7f020102, 0x7f020103, 0x7f020104);
 
     public static void main(String[] args)
     {
         verifyHosts();
         verifyLaunchQueue();
+        verifySnapshot("zh-CN", true, "快速开始");
+        verifySnapshot(null, false, "Quick Start");
         for (String locale : args)
         {
-            System.out.println(GentvHomeProtocol.snapshot("com.backrt.kidskart",
-                "org.supertuxkart.stk_dbg.SuperTuxKartActivity", locale));
+            String title = locale.startsWith("zh") ? "快速开始" : "Quick Start";
+            System.out.println(verifySnapshot(locale, true, title));
+            System.out.println(verifySnapshot(locale, false, title));
         }
+    }
+
+    private static String verifySnapshot(String locale, boolean grid, String title)
+    {
+        String snapshot = GentvHomeProtocol.snapshot(PACKAGE, ACTIVITY, locale, grid, ARTWORK);
+        String resource = "android.resource://" + PACKAGE + "/";
+        check(snapshot.getBytes(StandardCharsets.UTF_8).length <= 65_536, "GHCP UTF-8 packet size");
+        check(snapshot.contains(grid ? "\"template\":\"media_grid\"" : "\"template\":\"media_row\""), "Template");
+        check(snapshot.contains("\"title\":\"" + title + "\""), "Localized snapshot title");
+        check(snapshot.contains("\"background\":\"" + resource + ARTWORK.background + "\""), "Background URI");
+        for (int id : new int[] {grid ? ARTWORK.raceHero : ARTWORK.raceWide, ARTWORK.story, ARTWORK.settings})
+            check(snapshot.contains("\"image\":\"" + resource + id + "\""), "Card image URI " + id);
+        check(snapshot.contains("\"showCaption\":true") == grid, "Grid-only cover captions");
+        return snapshot;
     }
 
     private static void verifyHosts()

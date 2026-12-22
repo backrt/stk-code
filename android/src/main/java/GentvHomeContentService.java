@@ -18,6 +18,10 @@ import android.os.RemoteException;
 
 public final class GentvHomeContentService extends Service
 {
+    private static final GentvHomeProtocol.Artwork ARTWORK = new GentvHomeProtocol.Artwork(
+        R.drawable.ghcp_card_single_race_hero, R.drawable.ghcp_card_single_race_wide,
+        R.drawable.ghcp_card_story_mode, R.drawable.ghcp_card_settings, R.drawable.ghcp_home_bg);
+
     private static final String[] HOME_CATEGORIES = {
         Intent.CATEGORY_HOME,
         "android.intent.category.COMMON_HOME",
@@ -51,9 +55,10 @@ public final class GentvHomeContentService extends Service
             if (!GentvHomeProtocol.isTrustedHost(request.sendingUid, hostPackages)) return true;
             Bundle args = request.getData();
             if (args.getInt("protocolMajor") != GentvHomeProtocol.MAJOR) return true;
+            boolean grid = args.getBoolean(GentvHomeProtocol.MEDIA_GRID_CAPABILITY, false);
             Bundle data = new Bundle();
             data.putString("snapshot", GentvHomeProtocol.snapshot(getPackageName(),
-                SuperTuxKartActivity.class.getName(), args.getString("locale")));
+                SuperTuxKartActivity.class.getName(), args.getString("locale"), grid, ARTWORK));
             Message response = Message.obtain(null, GentvHomeProtocol.SNAPSHOT);
             response.arg1 = request.arg1;
             response.setData(data);

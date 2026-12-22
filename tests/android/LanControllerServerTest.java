@@ -31,7 +31,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class LanControllerServerTest {
-    private static final String APPROVED_SHA = "5a0c3783b168b08e991e70bbaf56ec048e53eba200a442e73704178f556bedd4";
+    private static final String APPROVED_SHA = "212c8e31e92b6a976e6f16cb282db81ca7220855c93a0910e096e59b8135dfe3";
     private static final String[] FIRST_KEYS = {"steer_left", "fire", "nitro", "drift", "rescue", "dpad_ok"};
     private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
     // Consume escapes and counted repetitions before inspecting individual delimiters.
@@ -194,8 +194,10 @@ public final class LanControllerServerTest {
                 second.key("steer_left", true);
                 second.text("{\"ping\":123}");
                 check(second.expect(1).equals("{\"pong\":123}"), "Application heartbeat");
+                first.key("accel", true);
+                listener.expect("accel+");
                 first.close(); // In-memory transport EOF without a WebSocket Close frame.
-                listener.expectSet("fire-", "nitro-", "drift-", "rescue-", "dpad_ok-");
+                listener.expectSet("fire-", "nitro-", "drift-", "rescue-", "dpad_ok-", "accel-");
                 second.text("{\"release\":true}");
                 listener.expect("steer_left-");
                 for (LanInputBridge.Command command : LanInputBridge.Command.values()) {

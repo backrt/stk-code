@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 
 CHECKOUT = Path(__file__).resolve().parents[2]
@@ -48,6 +48,36 @@ TV_RESOURCES = RESOURCE_DUMP + """\
       (xxhdpi) (file) res/tv2.png type=PNG
       (xxxhdpi) (file) res/tv3.png type=PNG
 """
+
+
+class GentvArtworkApkTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.archive = Path(scratch.name) / "artwork.apk"
+        self.paths = {name: f"res/{index}.png" for index, name in enumerate(assets.GHCP_DRAWABLES)}
+
+    def verify(self, omit=None, compressed=None, oversized=None):
+        dump = "\n".join(f"resource 0x{0x7f020100 + index:08x} drawable/{name}\n"
+                         f"  (nodpi) (file) {path} type=PNG"
+                         for index, (name, path) in enumerate(self.paths.items()))
+        with ZipFile(self.archive, "w") as apk:
+            for name, path in self.paths.items():
+                if name != omit:
+                    data = bytes(assets.GHCP_IMAGE_LIMIT + 1) if name == oversized else b"image fixture"
+                    apk.writestr(path, data, ZIP_DEFLATED if name == compressed else ZIP_STORED)
+        with ZipFile(self.archive) as apk, patch.object(assets, "aapt_dump", return_value=dump):
+            assets.verify_gentv_artwork(apk, self.archive, "aapt2")
+
+    def test_accepts_all_artwork_with_shortened_paths(self):
+        self.verify()
+
+    def test_rejects_missing_compressed_or_oversized_artwork(self):
+        name = "ghcp_home_bg"
+        for option, message in (("omit", "Missing GHCP drawable"),
+                                ("compressed", "stored uncompressed"), ("oversized", "2 MiB")):
+            with self.subTest(option=option), self.assertRaisesRegex(ValueError, message):
+                self.verify(**{option: name})
 
 
 class TvLauncherApkTest(unittest.TestCase):
@@ -283,7 +313,8 @@ class ControllerMenuOverlayTest(unittest.TestCase):
             for name, original in self.controller.items():
                 apk.writestr("res/raw/" + name, original)
             apk.writestr("lib/arm64-v8a/libmain.so", b"native fixture")
-        with patch.object(assets, "verify_tv_launcher"), patch.object(assets, "verify_gentv_manifest"):
+        with patch.object(assets, "verify_tv_launcher"), patch.object(assets, "verify_gentv_manifest"), \
+                patch.object(assets, "verify_gentv_artwork"):
             assets.verify_apk(self.archive, CHECKOUT, "1.5", "arm64-v8a", profile, self.staged, None)
 
     def test_packages_all_menu_entries_in_both_profiles(self):

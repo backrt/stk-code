@@ -9,6 +9,9 @@
       const connLabel = document.getElementById('conn-label');
       const vibBtn = document.getElementById('btn-vib');
       const fullBtn = document.getElementById('btn-full');
+      const stage = document.getElementById('pad-stage');
+      const orientationBtn = document.getElementById('btn-orientation');
+      const orientationLabel = document.getElementById('orientation-label');
 
       let vibOn = true;
       let ws = null;
@@ -19,6 +22,10 @@
       let gameMode = null;
       let activeDeck = 'kids';
       let drivingDeck = 'kids';
+      let orientationPreference = 'auto';
+      let layout = null;
+      let physicalLandscape = null;
+      let cssRotated = false;
       try {
         if (localStorage.getItem('stk-driving-deck') === 'pro') drivingDeck = 'pro';
       } catch (_) {}
@@ -137,13 +144,48 @@
         vibBtn.classList.toggle('on', vibOn);
       });
 
+      function updateOrientation(releaseOnChange = true) {
+        const isPhysicallyLandscape = window.innerWidth > window.innerHeight;
+        const nextLayout = orientationPreference === 'auto' ?
+          (isPhysicallyLandscape ? 'landscape' : 'portrait') : orientationPreference;
+        if (layout === nextLayout && physicalLandscape === isPhysicallyLandscape) return;
+        if (layout !== null && releaseOnChange) releaseInputs();
+
+        layout = nextLayout;
+        physicalLandscape = isPhysicallyLandscape;
+        cssRotated = layout === 'landscape' && !physicalLandscape;
+        stage.dataset.layout = layout;
+        stage.classList.toggle('rotated', cssRotated);
+        const label = layout === 'landscape' ? '竖屏' : '横屏';
+        orientationLabel.textContent = label;
+        orientationBtn.setAttribute('aria-label', '切换到' + label);
+      }
+
+      orientationBtn.addEventListener('click', () => {
+        releaseInputs();
+        orientationPreference = layout === 'landscape' ? 'portrait' : 'landscape';
+        const orientation = window.screen && window.screen.orientation;
+        try {
+          if (orientationPreference === 'landscape' && orientation && orientation.lock) {
+            Promise.resolve(orientation.lock('landscape')).then(() => {
+              if (orientationPreference === 'portrait' && orientation.unlock) orientation.unlock();
+            }).catch(() => {});
+          } else if (orientationPreference === 'portrait' && orientation && orientation.unlock) {
+            orientation.unlock();
+          }
+        } catch (_) {}
+        // Native locking may fail or leave the viewport in portrait. Apply the CSS layout immediately.
+        updateOrientation(false);
+      });
+      window.addEventListener('resize', () => updateOrientation());
+      window.addEventListener('orientationchange', () => updateOrientation());
+      updateOrientation();
+
       fullBtn.addEventListener('click', async () => {
+        releaseInputs();
         try {
           if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
             await document.documentElement.requestFullscreen();
-            if (screen.orientation && screen.orientation.lock) {
-              await screen.orientation.lock('landscape').catch(() => {});
-            }
           } else if (document.fullscreenElement && document.exitFullscreen) {
             await document.exitFullscreen();
           }
@@ -176,12 +218,15 @@
           const cy = rect.top + rect.height / 2;
           const maxR = rect.width * 0.22;
 
-          let dx = clientX - cx;
-          const rawY = clientY - cy;
+          const screenDx = clientX - cx;
+          const screenDy = clientY - cy;
+          let dx = cssRotated ? screenDy : screenDx;
+          const rawY = cssRotated ? -screenDx : screenDy;
           let dy = rawY * 0.42;
           const absX = Math.abs(dx), absY = Math.abs(rawY);
+          const mode = gameMode || (activeDeck === 'menu' ? 'menu' : 'race');
           let nextDir = null;
-          if (gameMode === 'menu') {
+          if (mode === 'menu') {
             // A wider entry threshold and a smaller release threshold prevent jitter.
             if (Math.max(absX, absY) >= maxR * (dir ? 0.23 : 0.36)) {
               if (absY > absX * 1.18) nextDir = rawY < 0 ? 'up' : 'down';
@@ -191,7 +236,7 @@
                 (rawY < 0 ? 'up' : 'down');
             }
             dy = rawY;
-          } else if (gameMode === 'race') {
+          } else {
             if (rawY > maxR * 0.7 && rawY > absX * 1.5) nextDir = 'down';
             else if (absX > maxR * 0.18) nextDir = dx < 0 ? 'left' : 'right';
           }
@@ -208,8 +253,8 @@
             clearTimeout(repeat);
             if (command) sendInput(command, false);
             dir = nextDir;
-            command = !dir ? null : gameMode === 'menu' ? 'dpad_' + dir :
-              dir === 'down' ? 'look_back' : 'steer_' + dir;
+            command = !dir ? null : mode === 'menu' ? 'dpad_' + dir :
+              dir === 'down' ? 'look_back' : dir === 'left' ? 'steer_left' : 'steer_right';
             if (command) {
               sendInput(command, true);
               haptic(10);
@@ -294,7 +339,10 @@
 
       window.addEventListener('blur', releaseInputs);
       window.addEventListener('pagehide', stop);
-      window.addEventListener('pageshow', connectWs);
+      window.addEventListener('pageshow', () => {
+        updateOrientation();
+        connectWs();
+      });
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) stop();
         else connectWs();

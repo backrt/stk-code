@@ -31,10 +31,18 @@ APPLICATION_ID = "com.backrt.kidskart"
 LAUNCHER_ACTIVITY = "org.supertuxkart.stk_dbg.SuperTuxKartActivity"
 GHCP_SERVICE = "org.supertuxkart.stk_dbg.GentvHomeContentService"
 GHCP_PREFIX = "com.gentv.tv.home."
+GHCP_DRAWABLES = (
+    "ghcp_card_single_race_hero",
+    "ghcp_card_single_race_wide",
+    "ghcp_card_story_mode",
+    "ghcp_card_settings",
+    "ghcp_home_bg",
+)
+GHCP_IMAGE_LIMIT = 2 * 1024 * 1024
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 BANNER_SIZES = {"xhdpi": (320, 180), "xxhdpi": (640, 360), "xxxhdpi": (960, 540)}
 CONTROLLER_RAW = ("tv_controller.html", "tv_controller_transport.js")
-APPROVED_CONTROLLER_SHA = "5a0c3783b168b08e991e70bbaf56ec048e53eba200a442e73704178f556bedd4"
+APPROVED_CONTROLLER_SHA = "212c8e31e92b6a976e6f16cb282db81ca7220855c93a0910e096e59b8135dfe3"
 CONFIG = "data/stk_config.xml"
 CHINESE_PO = "data/po/zh_CN.po"
 NORMAL_FONTS = ("Cantarell-Regular.otf", "wqy-microhei.ttf")
@@ -247,6 +255,21 @@ def verify_tv_launcher(apk, archive, aapt2):
             raise ValueError(f"TV banner for {density} must be a {width}x{height} PNG")
 
 
+def verify_gentv_artwork(apk, archive, aapt2):
+    drawables = {name: path for name, config, path in
+                 resource_files(aapt_dump(aapt2, "resources", archive)) if config == "nodpi"}
+    for name in GHCP_DRAWABLES:
+        path = drawables.get(f"drawable/{name}")
+        if path is None or path not in apk.namelist():
+            raise ValueError(f"Missing GHCP drawable-nodpi resource: {name}")
+        entry = apk.getinfo(path)
+        # ContentResolver opens android.resource:// images with Resources.openRawResourceFd.
+        if entry.compress_type != zipfile.ZIP_STORED:
+            raise ValueError(f"GHCP drawable must be stored uncompressed: {name}")
+        if not 0 < entry.file_size <= GHCP_IMAGE_LIMIT:
+            raise ValueError(f"GHCP drawable must be within the 2 MiB image limit: {name}")
+
+
 def verify_gentv_manifest(archive, aapt2, version_code):
     # AAPT2 prints a tree with typed values: a quoted "1" is a string, not an integer.
     tree = ET.Element("root")
@@ -398,6 +421,7 @@ def verify_apk(archive, checkout, version, abis, profile, staged_assets, aapt2, 
         verify_assets(files, lambda path: apk.read("assets/" + path), checkout, version, profile)
         verify_tv_launcher(apk, archive, aapt2)
         verify_gentv_manifest(archive, aapt2, version_code)
+        verify_gentv_artwork(apk, archive, aapt2)
         verify_controller_resources(apk, archive, checkout, aapt2)
         if staged_assets is not None:
             for relative in (CONFIG, "files.txt"):
