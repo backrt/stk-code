@@ -2540,7 +2540,7 @@ int main(int argc, char *argv[])
             if ((SDL_IsAndroidTV() || gentv_startup) && PlayerManager::get()->getNumPlayers() == 0)
             {
                 auto* players = PlayerManager::get();
-                players->setCurrentPlayer(players->addNewPlayer(L"Player"));
+                players->setCurrentPlayer(players->addNewPlayer(_("Player")));
                 players->save();
                 skip_login = true;
                 if (UserConfigParams::m_internet_status ==

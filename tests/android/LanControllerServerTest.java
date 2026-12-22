@@ -31,7 +31,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class LanControllerServerTest {
-    private static final String APPROVED_SHA = "212c8e31e92b6a976e6f16cb282db81ca7220855c93a0910e096e59b8135dfe3";
+    private static final String APPROVED_SHA = "f4b26e19c984327dbeb04f543e16f7b8cc80d91391acf7b160edf7440788dc5a";
     private static final String[] FIRST_KEYS = {"steer_left", "fire", "nitro", "drift", "rescue", "dpad_ok"};
     private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
     // Consume escapes and counted repetitions before inspecting individual delimiters.
@@ -62,6 +62,8 @@ public final class LanControllerServerTest {
             check(Arrays.equals(approved, http(port, "/", "200 OK")), "Approved response differs");
             check(sha(http(port, "/index.html", "200 OK")).equals(APPROVED_SHA), "Approved SHA differs");
             check(Arrays.equals(enhanced, http(port, "/play", "200 OK")), "Enhanced response differs");
+            check(Arrays.equals(enhanced, http(port, "/play?lang=en", "200 OK")), "English QR hint");
+            check(Arrays.equals(enhanced, http(port, "/play?lang=zh", "200 OK")), "Chinese QR hint");
             check(ascii(http(port, "/health", "200 OK")).contains("\"connections\":0"), "Health");
             check(http(port, "/missing", "404 Not Found").length == 0, "404 body");
             try (Socket otherOrigin = new Socket(LOOPBACK, port)) {
@@ -173,6 +175,8 @@ public final class LanControllerServerTest {
             int port = server.port();
             check(sha(http(wire.dial(), port, "/", "200 OK")).equals(APPROVED_SHA), "Approved SHA differs");
             check(Arrays.equals(enhanced, http(wire.dial(), port, "/play", "200 OK")), "Enhanced body");
+            check(Arrays.equals(enhanced, http(wire.dial(), port, "/play?lang=en", "200 OK")), "English QR hint");
+            check(Arrays.equals(enhanced, http(wire.dial(), port, "/play?lang=zh", "200 OK")), "Chinese QR hint");
             try (Client first = new Client(wire.dial(), port);
                  Client second = new Client(wire.dial(), port)) {
                 check(first.initialMode.equals("menu") && second.initialMode.equals("menu"),
@@ -331,8 +335,8 @@ public final class LanControllerServerTest {
     }
 
     private static String withoutScript(String content) {
-        return content.substring(0, content.indexOf("<script>") + 8) +
-                content.substring(content.indexOf("</script>"));
+        int start = content.indexOf("<script>") + "<script>".length();
+        return content.substring(0, start) + content.substring(content.indexOf("</script>", start));
     }
 
     private static byte[] http(int port, String path, String status) throws IOException {

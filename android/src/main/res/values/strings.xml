@@ -4,6 +4,24 @@
     <string name="phone_controller_title">%1$s · Phone Controller</string>
     <string name="po_extract_game_data">Extracting game data...</string>
     <string name="po_extract_error">Game data extraction error</string>
-    <string name="po_extract_error_msg">Check remaining device space or reinstall Mini Kart TV.</string>
+    <string name="po_extract_error_msg">Check available storage or reinstall Mini Kart TV.</string>
     <string name="po_quit">Quit</string>
+    <string name="phone_controller_qr_description">Phone controller QR code</string>
+    <string name="phone_controller_overlay_title">Scan to use your phone</string>
+    <string name="phone_controller_steps">① Join the same Wi-Fi    ② Scan with your camera    ③ Play</string>
+    <string name="phone_controller_close">Close · OK / Back</string>
+    <string name="phone_controller_no_network">Connect to Wi-Fi</string>
+    <string name="phone_controller_unavailable">Phone controller unavailable</string>
+    <string name="phone_controller_same_network">Connect your TV and phone to the same Wi-Fi, then scan.</string>
+    <string name="phone_controller_retry">Close with your remote and try again.</string>
+    <string name="phone_controller_connected">Player 1 phone connected</string>
+    <string name="phone_controller_waiting">Ready to scan</string>
+    <string name="phone_controller_not_ready">Not ready</string>
+    <string name="ghcp_home_title">Quick Start</string>
+    <string name="ghcp_single_race_title">Single Race</string>
+    <string name="ghcp_single_race_subtitle">Pick a kart and race</string>
+    <string name="ghcp_story_mode_title">Story Mode</string>
+    <string name="ghcp_story_mode_subtitle">Take on story challenges</string>
+    <string name="ghcp_settings_title">Settings</string>
+    <string name="ghcp_settings_subtitle">Driving assists &amp; controls</string>
 </resources>

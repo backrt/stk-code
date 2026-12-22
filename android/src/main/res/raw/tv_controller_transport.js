@@ -1,11 +1,27 @@
 (function () {
-      document.title = '萌宠卡丁车 · 手机手柄';
+      const messages = JSON.parse(document.getElementById('controller-messages').textContent);
+      const languageKey = 'stk-controller-language';
+      const supported = value => value === 'zh' || value === 'en';
+      let language = (() => {
+        try {
+          const saved = localStorage.getItem(languageKey);
+          if (supported(saved)) return saved;
+        } catch (_) {}
+        if (navigator.language) return /^zh/i.test(navigator.language) ? 'zh' : 'en';
+        const hint = new URLSearchParams(location.search).get('lang');
+        return supported(hint) ? hint : 'en';
+      })();
+      const t = key => messages[language][key];
       const segBtns = document.querySelectorAll('.seg-btn');
       const decks = {
         kids: document.getElementById('deck-kids'),
         pro: document.getElementById('deck-pro'),
         menu: document.getElementById('deck-menu'),
       };
+      const languageBtn = document.getElementById('btn-language');
+      const connectionOverlay = document.getElementById('connection-overlay');
+      const connectionMessage = document.getElementById('connection-message');
+      const modeToast = document.getElementById('mode-toast');
       const connLabel = document.getElementById('conn-label');
       const vibBtn = document.getElementById('btn-vib');
       const fullBtn = document.getElementById('btn-full');
@@ -13,6 +29,9 @@
       const orientationBtn = document.getElementById('btn-orientation');
       const orientationLabel = document.getElementById('orientation-label');
 
+      let connectionState = 'idle';
+      let toastKey = null;
+      let toastTimer = 0;
       let vibOn = true;
       let ws = null;
       let retry = 0;
@@ -31,6 +50,66 @@
       } catch (_) {}
       const releaseControls = [];
       const isLan = /^https?:$/.test(location.protocol) && Boolean(location.host);
+
+      function setButtonLabel(button, key) {
+        button.setAttribute('aria-label', t(key));
+        button.title = t(key);
+      }
+
+      function renderConnection() {
+        const status = t(connectionState + 'Status');
+        connLabel.textContent = t(connectionState);
+        connLabel.setAttribute('aria-label', status);
+        connLabel.parentElement.dataset.state = connectionState;
+        connLabel.parentElement.title = status;
+        connectionOverlay.hidden = connectionState === 'idle' || connectionState === 'connected';
+        connectionMessage.textContent = status;
+      }
+
+      function setConnection(state) {
+        connectionState = state;
+        renderConnection();
+      }
+
+      function showToast(key) {
+        clearTimeout(toastTimer);
+        toastKey = key;
+        modeToast.hidden = !key;
+        modeToast.textContent = key ? t(key) : '';
+        if (key) toastTimer = setTimeout(() => showToast(null), 2200);
+      }
+
+      function renderOrientation() {
+        const landscape = layout === 'landscape';
+        orientationLabel.textContent = t(landscape ? 'portrait' : 'landscape');
+        setButtonLabel(orientationBtn, landscape ? 'switchPortrait' : 'switchLandscape');
+      }
+
+      function renderFullscreen() {
+        setButtonLabel(fullBtn, document.fullscreenElement ? 'exitFullscreen' : 'fullscreen');
+      }
+
+      function renderLanguage() {
+        document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
+        document.title = t('title');
+        document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+        document.querySelectorAll('[data-i18n-aria]').forEach(el => {
+          el.setAttribute('aria-label', t(el.dataset.i18nAria));
+        });
+        document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = t(el.dataset.i18nTitle); });
+        languageBtn.textContent = t('switchLabel');
+        setButtonLabel(languageBtn, 'switchLanguage');
+        renderConnection();
+        renderOrientation();
+        renderFullscreen();
+        if (toastKey) modeToast.textContent = t(toastKey);
+      }
+
+      languageBtn.addEventListener('click', () => {
+        language = language === 'zh' ? 'en' : 'zh';
+        try { localStorage.setItem(languageKey, language); } catch (_) {}
+        renderLanguage();
+      });
 
       function haptic(ms) {
         if (vibOn && navigator.vibrate) navigator.vibrate(ms);
@@ -65,13 +144,14 @@
           ws = null;
           previous.close();
         }
-        connLabel.textContent = '1P';
+        showToast(null);
+        setConnection('idle');
       }
 
       function connectWs() {
         if (!isLan || document.hidden || ws) return;
         clearTimeout(retry);
-        connLabel.textContent = '重连中';
+        if (connectionState === 'idle') setConnection('connecting');
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
         let socket;
         try {
@@ -91,7 +171,7 @@
         };
         socket.onopen = () => {
           if (ws !== socket) return;
-          connLabel.textContent = '1P · 已连';
+          setConnection('connected');
           lastPong = performance.now();
           ping();
           heartbeat = setInterval(ping, 1500);
@@ -106,6 +186,7 @@
               releaseInputs();
               gameMode = message.mode;
               setMode(gameMode === 'menu' ? 'menu' : drivingDeck);
+              showToast(gameMode === 'menu' ? 'autoRemote' : 'autoRace');
             }
           } catch (_) {}
         };
@@ -115,14 +196,19 @@
           clearInterval(heartbeat);
           releaseInputs();
           gameMode = null;
-          connLabel.textContent = '重连中';
+          showToast(null);
+          setConnection('reconnecting');
           if (!document.hidden) retry = setTimeout(connectWs, 1500);
         };
       }
 
       function setMode(mode) {
         activeDeck = mode;
-        segBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+        segBtns.forEach(b => {
+          const selected = b.dataset.mode === mode;
+          b.classList.toggle('active', selected);
+          b.setAttribute('aria-selected', String(selected));
+        });
         Object.entries(decks).forEach(([k, el]) => el.classList.toggle('active', k === mode));
       }
 
@@ -134,6 +220,7 @@
           try { localStorage.setItem('stk-driving-deck', deck); } catch (_) {}
         }
         if (deck !== activeDeck) {
+          showToast(null);
           releaseInputs();
           setMode(deck);
         }
@@ -142,6 +229,7 @@
       vibBtn.addEventListener('click', () => {
         vibOn = !vibOn;
         vibBtn.classList.toggle('on', vibOn);
+        vibBtn.setAttribute('aria-pressed', String(vibOn));
       });
 
       function updateOrientation(releaseOnChange = true) {
@@ -156,9 +244,7 @@
         cssRotated = layout === 'landscape' && !physicalLandscape;
         stage.dataset.layout = layout;
         stage.classList.toggle('rotated', cssRotated);
-        const label = layout === 'landscape' ? '竖屏' : '横屏';
-        orientationLabel.textContent = label;
-        orientationBtn.setAttribute('aria-label', '切换到' + label);
+        renderOrientation();
       }
 
       orientationBtn.addEventListener('click', () => {
@@ -180,7 +266,9 @@
       window.addEventListener('resize', () => updateOrientation());
       window.addEventListener('orientationchange', () => updateOrientation());
       updateOrientation();
+      renderLanguage();
 
+      document.addEventListener('fullscreenchange', renderFullscreen);
       fullBtn.addEventListener('click', async () => {
         releaseInputs();
         try {
@@ -349,4 +437,3 @@
       });
       connectWs();
     })();
-

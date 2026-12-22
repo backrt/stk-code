@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#eef1f6" />
-  <title>STK 手机手柄</title>
+  <title>Mini Kart TV · Phone Controller</title>
   <style>
     * {
       box-sizing: border-box;
@@ -127,12 +127,65 @@
       white-space: nowrap;
     }
 
+    .language-btn {
+      padding: 0;
+      font: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
     .dot-ok {
       width: 7px;
       height: 7px;
       border-radius: 50%;
       background: #10b981;
       box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+    }
+
+    .conn-pill[data-state="connecting"] .dot-ok,
+    .conn-pill[data-state="reconnecting"] .dot-ok {
+      background: #d1892e;
+      box-shadow: 0 0 0 3px rgba(209, 137, 46, 0.16);
+    }
+
+    .connection-overlay {
+      position: absolute;
+      z-index: 12;
+      inset: calc(var(--pad-top) + var(--bar-height) + var(--stage-gap))
+        var(--pad-right) var(--pad-bottom) var(--pad-left);
+      display: grid;
+      place-items: center;
+      background: rgba(239, 242, 247, 0.65);
+      border-radius: 24px;
+      pointer-events: none;
+    }
+
+    .connection-overlay[hidden], .mode-toast[hidden] { display: none; }
+
+    .connection-message, .mode-toast {
+      color: #334155;
+      background: #fff;
+      border: 1px solid #fff;
+      border-radius: 18px;
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.1);
+      padding: 9px 12px;
+      font-size: 12px;
+      text-align: center;
+    }
+
+    .connection-message { max-width: calc(100% - 24px); }
+    .connection-message p { margin: 4px 0 0; }
+
+    .mode-toast {
+      position: absolute;
+      z-index: 11;
+      bottom: var(--pad-bottom);
+      left: 50%;
+      transform: translateX(-50%);
+      width: max-content;
+      max-width: calc(100% - 24px);
+      pointer-events: none;
     }
 
     .seg {
@@ -692,25 +745,25 @@
     .pad-root[data-layout="portrait"] .topbar {
       max-width: 440px;
       grid-template-columns: minmax(0, 1fr) auto auto;
+      gap: 4px;
     }
 
-    .pad-root[data-layout="portrait"] .top-side { gap: 4px; }
-    .pad-root[data-layout="portrait"] .seg-btn { padding-inline: 6px; font-size: 12px; }
+    .pad-root[data-layout="portrait"] .top-side { gap: 3px; }
+    .pad-root[data-layout="portrait"] .orientation-btn { padding-inline: 4px; gap: 3px; }
+    .pad-root[data-layout="portrait"] .orientation-btn svg { width: 11px; }
+    .pad-root[data-layout="portrait"] .seg-btn { padding-inline: 3px; font-size: 12px; }
     .pad-root[data-layout="portrait"] .conn-pill {
       height: 32px;
-      padding-inline: 6px;
+      padding-inline: 4px;
       gap: 4px;
       font-size: 11px;
     }
-    .pad-root[data-layout="portrait"] .mini-icon:not(.orientation-btn) { width: 32px; height: 34px; }
+    .pad-root[data-layout="portrait"] .mini-icon:not(.orientation-btn) { width: 28px; height: 34px; }
     .pad-root[data-layout="portrait"] #btn-full { display: none; }
 
     @media (max-width: 359px) {
-      .pad-root[data-layout="portrait"] .topbar { gap: 4px; }
-      .pad-root[data-layout="portrait"] .conn-pill { padding-inline: 4px; }
       .pad-root[data-layout="portrait"] .conn-pill .dot-ok { display: none; }
-      .pad-root[data-layout="portrait"] .seg-btn { padding-inline: 4px; }
-      .pad-root[data-layout="portrait"] .orientation-btn { padding-inline: 7px; }
+      .pad-root[data-layout="portrait"] .orientation-btn svg { display: none; }
     }
 
     .pad-root[data-layout="landscape"] {
@@ -764,37 +817,38 @@
     <!-- Top Bridge -->
     <header class="topbar">
       <div class="top-side left">
-        <div class="conn-pill">
-          <span class="dot-ok"></span>
+        <div class="conn-pill" role="status">
+          <span class="dot-ok" aria-hidden="true"></span>
           <span id="conn-label">1P</span>
         </div>
       </div>
 
-      <nav class="seg" role="tablist" aria-label="操控模式">
-        <button class="seg-btn active" data-mode="kids">儿童</button>
-        <button class="seg-btn" data-mode="pro">完整</button>
-        <button class="seg-btn" data-mode="menu">遥控</button>
+      <nav class="seg" role="tablist" aria-label="Controller mode" data-i18n-aria="modes">
+        <button class="seg-btn active" data-mode="kids" role="tab" aria-selected="true" data-i18n="kids">Kids</button>
+        <button class="seg-btn" data-mode="pro" role="tab" aria-selected="false" data-i18n="pro">Pro</button>
+        <button class="seg-btn" data-mode="menu" role="tab" aria-selected="false" data-i18n="remote">Remote</button>
       </nav>
 
       <div class="top-side right">
-        <button id="btn-vib" class="mini-icon on" title="触觉震动" aria-label="触觉震动">
+        <button id="btn-language" class="mini-icon language-btn" type="button"></button>
+        <button id="btn-vib" class="mini-icon on" aria-pressed="true" title="Vibration" data-i18n-title="vibration" aria-label="Vibration" data-i18n-aria="vibration">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
             <rect x="7" y="4" width="10" height="16" rx="2"/>
             <path d="M3 8v8M21 8v8"/>
           </svg>
         </button>
-        <button id="btn-orientation" class="mini-icon orientation-btn" aria-label="切换到横屏">
+        <button id="btn-orientation" class="mini-icon orientation-btn" aria-label="Switch to landscape" title="Switch to landscape">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/>
           </svg>
-          <span id="orientation-label">横屏</span>
+          <span id="orientation-label" data-i18n="landscape">Wide</span>
         </button>
-        <button id="btn-full" class="mini-icon" title="全屏" aria-label="全屏">
+        <button id="btn-full" class="mini-icon" title="Full screen" aria-label="Full screen">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
             <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
           </svg>
         </button>
-        <button class="mini-icon" data-cmd="pause" title="暂停" aria-label="暂停">
+        <button class="mini-icon" data-cmd="pause" title="Pause" data-i18n-title="pause" aria-label="Pause" data-i18n-aria="pause">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
             <rect x="6" y="4" width="4" height="16" rx="1.2"/>
             <rect x="14" y="4" width="4" height="16" rx="1.2"/>
@@ -810,7 +864,7 @@
       <div class="gamepad-wrap">
         <div class="gamepad-shell">
           <div class="stick-bay">
-            <div id="stick-kids" class="stick-socket" aria-label="左摇杆转向">
+            <div id="stick-kids" class="stick-socket" role="img" aria-label="Left stick: steer left or right, pull down to look back" data-i18n-aria="steering">
               <div class="stick-crater"></div>
               <svg class="stick-glow-svg" viewBox="0 0 204 204" aria-hidden="true">
                 <path class="stick-arc arc-l" d="M 46 36 A 88 88 0 0 0 46 168"/>
@@ -825,38 +879,38 @@
           <div class="center-hub">
             <button class="panel-pill" data-cmd="back">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
-              <span>返回</span>
+              <span data-i18n="back">Back</span>
             </button>
             <button class="panel-pill" data-cmd="rescue">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-              <span>复位</span>
+              <span data-i18n="reset">Reset</span>
             </button>
           </div>
 
           <div class="action-bay">
             <div class="action-disc">
               <div class="btn-well w-kids-fire">
-                <button class="btn-cap accent" data-cmd="fire" aria-label="放道具">
+                <button class="btn-cap accent" data-cmd="fire" aria-label="Use item" data-i18n-aria="useItem">
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2z"/>
                   </svg>
-                  <span>道具</span>
+                  <span data-i18n="item">Item</span>
                 </button>
               </div>
 
               <div class="btn-well w-kids-brake">
-                <button class="btn-cap" data-cmd="brake" aria-label="刹车倒车">
+                <button class="btn-cap" data-cmd="brake" aria-label="Brake and reverse" data-i18n-aria="brakeReverse">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <circle cx="12" cy="12" r="8.5"/>
                     <rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none"/>
                   </svg>
-                  <span>刹车</span>
+                  <span data-i18n="brake">Brake</span>
                 </button>
               </div>
 
               <div class="btn-well w-kids-accel">
-                <button class="btn-cap obsidian" data-cmd="accel" aria-label="油门">
-                  <span>油门</span>
+                <button class="btn-cap obsidian" data-cmd="accel" aria-label="Gas pedal" data-i18n-aria="accelerateHint">
+                  <span data-i18n="accelerate">Gas</span>
                 </button>
               </div>
             </div>
@@ -871,13 +925,13 @@
     <main id="deck-pro" class="deck">
       <div class="gamepad-wrap">
         <div class="bumpers-row">
-          <button class="bumper" data-cmd="drift">L · 漂移</button>
-          <button class="bumper" data-cmd="nitro">R · 氮气</button>
+          <button class="bumper" data-cmd="drift" data-i18n="leftDrift">L · Drift</button>
+          <button class="bumper" data-cmd="nitro" data-i18n="rightNitro">R · Nitro</button>
         </div>
 
         <div class="gamepad-shell">
           <div class="stick-bay">
-            <div id="stick-pro" class="stick-socket" aria-label="左摇杆转向">
+            <div id="stick-pro" class="stick-socket" role="img" aria-label="Left stick: steer left or right, pull down to look back" data-i18n-aria="steering">
               <div class="stick-crater"></div>
               <svg class="stick-glow-svg" viewBox="0 0 204 204" aria-hidden="true">
                 <path class="stick-arc arc-l" d="M 46 36 A 88 88 0 0 0 46 168"/>
@@ -890,33 +944,33 @@
           </div>
 
           <div class="center-hub">
-            <button class="panel-pill" data-cmd="back">返回</button>
-            <button class="panel-pill" data-cmd="rescue">复位</button>
+            <button class="panel-pill" data-cmd="back" data-i18n="back">Back</button>
+            <button class="panel-pill" data-cmd="rescue" data-i18n="reset">Reset</button>
           </div>
 
           <div class="action-bay">
             <div class="action-disc">
               <div class="btn-well w-dia-n">
-                <button class="btn-cap" data-cmd="nitro" aria-label="氮气">
-                  <span>氮气</span>
+                <button class="btn-cap" data-cmd="nitro" aria-label="Nitro" data-i18n-aria="nitro">
+                  <span data-i18n="nitro">Nitro</span>
                 </button>
               </div>
 
               <div class="btn-well w-dia-e">
-                <button class="btn-cap accent" data-cmd="fire" aria-label="道具">
-                  <span>道具</span>
+                <button class="btn-cap accent" data-cmd="fire" aria-label="Item" data-i18n-aria="item">
+                  <span data-i18n="item">Item</span>
                 </button>
               </div>
 
               <div class="btn-well w-dia-w">
-                <button class="btn-cap" data-cmd="brake" aria-label="刹车">
-                  <span>刹车</span>
+                <button class="btn-cap" data-cmd="brake" aria-label="Brake" data-i18n-aria="brake">
+                  <span data-i18n="brake">Brake</span>
                 </button>
               </div>
 
               <div class="btn-well w-dia-s">
-                <button class="btn-cap obsidian" data-cmd="accel" aria-label="油门">
-                  <span>油门</span>
+                <button class="btn-cap obsidian" data-cmd="accel" aria-label="Gas pedal" data-i18n-aria="accelerateHint">
+                  <span data-i18n="accelerate">Gas</span>
                 </button>
               </div>
             </div>
@@ -932,20 +986,20 @@
       <div class="remote-card">
         <div class="cw-well">
           <div class="cw-ring">
-            <button class="cw-dir cw-u" data-cmd="dpad_up" aria-label="上">
+            <button class="cw-dir cw-u" data-cmd="dpad_up" aria-label="Up" data-i18n-aria="up">
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15l-6-6-6 6"/></svg>
             </button>
-            <button class="cw-dir cw-d" data-cmd="dpad_down" aria-label="下">
+            <button class="cw-dir cw-d" data-cmd="dpad_down" aria-label="Down" data-i18n-aria="down">
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
             </button>
-            <button class="cw-dir cw-l" data-cmd="dpad_left" aria-label="左">
+            <button class="cw-dir cw-l" data-cmd="dpad_left" aria-label="Left" data-i18n-aria="left">
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
             </button>
-            <button class="cw-dir cw-r" data-cmd="dpad_right" aria-label="右">
+            <button class="cw-dir cw-r" data-cmd="dpad_right" aria-label="Right" data-i18n-aria="right">
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
             </button>
             <div class="cw-ok-well">
-              <button class="cw-ok" data-cmd="dpad_ok" aria-label="确认">OK</button>
+              <button class="cw-ok" data-cmd="dpad_ok" aria-label="OK, confirm" data-i18n-aria="confirm" data-i18n="ok">OK</button>
             </div>
           </div>
         </div>
@@ -953,27 +1007,148 @@
         <div class="remote-foot">
           <button class="r-btn" data-cmd="back">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
-            <span>返回</span>
+            <span data-i18n="back">Back</span>
           </button>
           <button class="r-btn" data-cmd="pause">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-            <span>菜单</span>
+            <span data-i18n="menu">Menu</span>
           </button>
         </div>
       </div>
     </main>
 
+    <div id="connection-overlay" class="connection-overlay" hidden>
+      <div class="connection-message">
+        <strong id="connection-message"></strong>
+        <p data-i18n="networkHint">Keep your phone and TV on the same Wi-Fi.</p>
+      </div>
+    </div>
+    <div id="mode-toast" class="mode-toast" role="status" hidden></div>
   </div>
 
+  <script type="application/json" id="controller-messages">
+{
+  "en": {
+    "title": "Mini Kart TV · Phone Controller",
+    "switchLabel": "中",
+    "switchLanguage": "Switch to Simplified Chinese",
+    "modes": "Controller mode",
+    "kids": "Kids",
+    "pro": "Pro",
+    "remote": "Remote",
+    "vibration": "Vibration",
+    "landscape": "Wide",
+    "portrait": "Tall",
+    "switchLandscape": "Switch to landscape",
+    "switchPortrait": "Switch to portrait",
+    "fullscreen": "Full screen",
+    "exitFullscreen": "Exit full screen",
+    "pause": "Pause",
+    "steering": "Left stick: steer left or right, pull down to look back",
+    "back": "Back",
+    "reset": "Reset",
+    "useItem": "Use item",
+    "item": "Item",
+    "brakeReverse": "Brake and reverse",
+    "brake": "Brake",
+    "accelerate": "Gas",
+    "accelerateHint": "Gas pedal",
+    "leftDrift": "L · Drift",
+    "rightNitro": "R · Nitro",
+    "nitro": "Nitro",
+    "up": "Up",
+    "down": "Down",
+    "left": "Left",
+    "right": "Right",
+    "ok": "OK",
+    "confirm": "OK, confirm",
+    "menu": "Menu",
+    "idle": "1P",
+    "idleStatus": "Player 1",
+    "connecting": "Linking",
+    "connectingStatus": "Connecting to the TV…",
+    "connected": "1P · On",
+    "connectedStatus": "Player 1 connected",
+    "reconnecting": "Retry",
+    "reconnectingStatus": "Connection lost. Reconnecting…",
+    "networkHint": "Keep your phone and TV on the same Wi-Fi.",
+    "autoRemote": "TV menu · Switched to Remote",
+    "autoRace": "Race started · Driving controls ready"
+  },
+  "zh": {
+    "title": "萌宠卡丁车 · 手机手柄",
+    "switchLabel": "EN",
+    "switchLanguage": "切换到英文",
+    "modes": "操控模式",
+    "kids": "儿童",
+    "pro": "完整",
+    "remote": "遥控",
+    "vibration": "触觉震动",
+    "landscape": "横屏",
+    "portrait": "竖屏",
+    "switchLandscape": "切换到横屏",
+    "switchPortrait": "切换到竖屏",
+    "fullscreen": "全屏",
+    "exitFullscreen": "退出全屏",
+    "pause": "暂停",
+    "steering": "左摇杆：左右转向，下拉向后看",
+    "back": "返回",
+    "reset": "复位",
+    "useItem": "放道具",
+    "item": "道具",
+    "brakeReverse": "刹车倒车",
+    "brake": "刹车",
+    "accelerate": "油门",
+    "accelerateHint": "油门踏板",
+    "leftDrift": "L · 漂移",
+    "rightNitro": "R · 氮气",
+    "nitro": "氮气",
+    "up": "上",
+    "down": "下",
+    "left": "左",
+    "right": "右",
+    "ok": "OK",
+    "confirm": "OK，确认",
+    "menu": "菜单",
+    "idle": "1P",
+    "idleStatus": "玩家 1",
+    "connecting": "连接中",
+    "connectingStatus": "正在连接电视…",
+    "connected": "1P · 已连",
+    "connectedStatus": "1P 手机已连接",
+    "reconnecting": "重连中",
+    "reconnectingStatus": "连接已断开，正在重连…",
+    "networkHint": "请让手机和电视保持连接同一个 Wi-Fi。",
+    "autoRemote": "电视菜单 · 已切换到遥控模式",
+    "autoRace": "比赛已开始 · 驾驶模式已就绪"
+  }
+}
+  </script>
   <script>
 (function () {
-      document.title = '萌宠卡丁车 · 手机手柄';
+      const messages = JSON.parse(document.getElementById('controller-messages').textContent);
+      const languageKey = 'stk-controller-language';
+      const supported = value => value === 'zh' || value === 'en';
+      let language = (() => {
+        try {
+          const saved = localStorage.getItem(languageKey);
+          if (supported(saved)) return saved;
+        } catch (_) {}
+        if (navigator.language) return /^zh/i.test(navigator.language) ? 'zh' : 'en';
+        const hint = new URLSearchParams(location.search).get('lang');
+        return supported(hint) ? hint : 'en';
+      })();
+      const t = key => messages[language][key];
       const segBtns = document.querySelectorAll('.seg-btn');
       const decks = {
         kids: document.getElementById('deck-kids'),
         pro: document.getElementById('deck-pro'),
         menu: document.getElementById('deck-menu'),
       };
+      const languageBtn = document.getElementById('btn-language');
+      const connectionOverlay = document.getElementById('connection-overlay');
+      const connectionMessage = document.getElementById('connection-message');
+      const modeToast = document.getElementById('mode-toast');
       const connLabel = document.getElementById('conn-label');
       const vibBtn = document.getElementById('btn-vib');
       const fullBtn = document.getElementById('btn-full');
@@ -981,6 +1156,9 @@
       const orientationBtn = document.getElementById('btn-orientation');
       const orientationLabel = document.getElementById('orientation-label');
 
+      let connectionState = 'idle';
+      let toastKey = null;
+      let toastTimer = 0;
       let vibOn = true;
       let ws = null;
       let retry = 0;
@@ -999,6 +1177,66 @@
       } catch (_) {}
       const releaseControls = [];
       const isLan = /^https?:$/.test(location.protocol) && Boolean(location.host);
+
+      function setButtonLabel(button, key) {
+        button.setAttribute('aria-label', t(key));
+        button.title = t(key);
+      }
+
+      function renderConnection() {
+        const status = t(connectionState + 'Status');
+        connLabel.textContent = t(connectionState);
+        connLabel.setAttribute('aria-label', status);
+        connLabel.parentElement.dataset.state = connectionState;
+        connLabel.parentElement.title = status;
+        connectionOverlay.hidden = connectionState === 'idle' || connectionState === 'connected';
+        connectionMessage.textContent = status;
+      }
+
+      function setConnection(state) {
+        connectionState = state;
+        renderConnection();
+      }
+
+      function showToast(key) {
+        clearTimeout(toastTimer);
+        toastKey = key;
+        modeToast.hidden = !key;
+        modeToast.textContent = key ? t(key) : '';
+        if (key) toastTimer = setTimeout(() => showToast(null), 2200);
+      }
+
+      function renderOrientation() {
+        const landscape = layout === 'landscape';
+        orientationLabel.textContent = t(landscape ? 'portrait' : 'landscape');
+        setButtonLabel(orientationBtn, landscape ? 'switchPortrait' : 'switchLandscape');
+      }
+
+      function renderFullscreen() {
+        setButtonLabel(fullBtn, document.fullscreenElement ? 'exitFullscreen' : 'fullscreen');
+      }
+
+      function renderLanguage() {
+        document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
+        document.title = t('title');
+        document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+        document.querySelectorAll('[data-i18n-aria]').forEach(el => {
+          el.setAttribute('aria-label', t(el.dataset.i18nAria));
+        });
+        document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = t(el.dataset.i18nTitle); });
+        languageBtn.textContent = t('switchLabel');
+        setButtonLabel(languageBtn, 'switchLanguage');
+        renderConnection();
+        renderOrientation();
+        renderFullscreen();
+        if (toastKey) modeToast.textContent = t(toastKey);
+      }
+
+      languageBtn.addEventListener('click', () => {
+        language = language === 'zh' ? 'en' : 'zh';
+        try { localStorage.setItem(languageKey, language); } catch (_) {}
+        renderLanguage();
+      });
 
       function haptic(ms) {
         if (vibOn && navigator.vibrate) navigator.vibrate(ms);
@@ -1033,13 +1271,14 @@
           ws = null;
           previous.close();
         }
-        connLabel.textContent = '1P';
+        showToast(null);
+        setConnection('idle');
       }
 
       function connectWs() {
         if (!isLan || document.hidden || ws) return;
         clearTimeout(retry);
-        connLabel.textContent = '重连中';
+        if (connectionState === 'idle') setConnection('connecting');
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
         let socket;
         try {
@@ -1059,7 +1298,7 @@
         };
         socket.onopen = () => {
           if (ws !== socket) return;
-          connLabel.textContent = '1P · 已连';
+          setConnection('connected');
           lastPong = performance.now();
           ping();
           heartbeat = setInterval(ping, 1500);
@@ -1074,6 +1313,7 @@
               releaseInputs();
               gameMode = message.mode;
               setMode(gameMode === 'menu' ? 'menu' : drivingDeck);
+              showToast(gameMode === 'menu' ? 'autoRemote' : 'autoRace');
             }
           } catch (_) {}
         };
@@ -1083,14 +1323,19 @@
           clearInterval(heartbeat);
           releaseInputs();
           gameMode = null;
-          connLabel.textContent = '重连中';
+          showToast(null);
+          setConnection('reconnecting');
           if (!document.hidden) retry = setTimeout(connectWs, 1500);
         };
       }
 
       function setMode(mode) {
         activeDeck = mode;
-        segBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+        segBtns.forEach(b => {
+          const selected = b.dataset.mode === mode;
+          b.classList.toggle('active', selected);
+          b.setAttribute('aria-selected', String(selected));
+        });
         Object.entries(decks).forEach(([k, el]) => el.classList.toggle('active', k === mode));
       }
 
@@ -1102,6 +1347,7 @@
           try { localStorage.setItem('stk-driving-deck', deck); } catch (_) {}
         }
         if (deck !== activeDeck) {
+          showToast(null);
           releaseInputs();
           setMode(deck);
         }
@@ -1110,6 +1356,7 @@
       vibBtn.addEventListener('click', () => {
         vibOn = !vibOn;
         vibBtn.classList.toggle('on', vibOn);
+        vibBtn.setAttribute('aria-pressed', String(vibOn));
       });
 
       function updateOrientation(releaseOnChange = true) {
@@ -1124,9 +1371,7 @@
         cssRotated = layout === 'landscape' && !physicalLandscape;
         stage.dataset.layout = layout;
         stage.classList.toggle('rotated', cssRotated);
-        const label = layout === 'landscape' ? '竖屏' : '横屏';
-        orientationLabel.textContent = label;
-        orientationBtn.setAttribute('aria-label', '切换到' + label);
+        renderOrientation();
       }
 
       orientationBtn.addEventListener('click', () => {
@@ -1148,7 +1393,9 @@
       window.addEventListener('resize', () => updateOrientation());
       window.addEventListener('orientationchange', () => updateOrientation());
       updateOrientation();
+      renderLanguage();
 
+      document.addEventListener('fullscreenchange', renderFullscreen);
       fullBtn.addEventListener('click', async () => {
         releaseInputs();
         try {

@@ -36,13 +36,12 @@ GHCP_DRAWABLES = (
     "ghcp_card_single_race_wide",
     "ghcp_card_story_mode",
     "ghcp_card_settings",
-    "ghcp_home_bg",
 )
 GHCP_IMAGE_LIMIT = 2 * 1024 * 1024
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 BANNER_SIZES = {"xhdpi": (320, 180), "xxhdpi": (640, 360), "xxxhdpi": (960, 540)}
 CONTROLLER_RAW = ("tv_controller.html", "tv_controller_transport.js")
-APPROVED_CONTROLLER_SHA = "212c8e31e92b6a976e6f16cb282db81ca7220855c93a0910e096e59b8135dfe3"
+APPROVED_CONTROLLER_SHA = "f4b26e19c984327dbeb04f543e16f7b8cc80d91391acf7b160edf7440788dc5a"
 CONFIG = "data/stk_config.xml"
 CHINESE_PO = "data/po/zh_CN.po"
 NORMAL_FONTS = ("Cantarell-Regular.otf", "wqy-microhei.ttf")
@@ -413,7 +412,7 @@ def overlay(dest, checkout, version, profile):
     verify_assets(files, lambda path: (dest / path).read_bytes(), checkout, version, profile)
 
 
-def verify_apk(archive, checkout, version, abis, profile, staged_assets, aapt2, version_code=2):
+def verify_apk(archive, checkout, version, abis, profile, staged_assets, aapt2, version_code=3):
     with zipfile.ZipFile(archive) as apk:
         entries = set(apk.namelist())
         files = {path[len("assets/"):] for path in entries
@@ -441,7 +440,7 @@ def main():
     parser.add_argument("path", type=Path)
     parser.add_argument("other", type=Path)
     parser.add_argument("--version", default="1.5")
-    parser.add_argument("--version-code", type=int, default=2)
+    parser.add_argument("--version-code", type=int, default=3)
     parser.add_argument("--abis", default="arm64-v8a")
     parser.add_argument("--asset-profile", choices=PROFILES, default=os.getenv("ASSET_PROFILE") or "full")
     parser.add_argument("--staged-assets", type=Path)

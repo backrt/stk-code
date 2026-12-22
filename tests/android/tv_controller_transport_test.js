@@ -42,8 +42,28 @@ function element(dataset = {}) {
 
 const raw = path.join(__dirname, '../../android/src/main/res/raw');
 const html = fs.readFileSync(path.join(raw, 'tv_controller.html'), 'utf8');
+const mirror = process.argv[2] || path.resolve(__dirname, '../../../APPROVED_PHONE_CONTROLLER_UI.html');
+if (process.argv[2] || fs.existsSync(mirror)) {
+  assert.deepEqual(fs.readFileSync(path.join(raw, 'tv_controller.html')),
+    fs.readFileSync(mirror), 'The approved mirror must match byte for byte');
+}
 const transport = fs.readFileSync(path.join(raw, 'tv_controller_transport.js'), 'utf8');
 const inline = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const catalogMarkup = html.match(/<script type="application\/json" id="controller-messages">([\s\S]*?)<\/script>/)[1];
+const catalog = JSON.parse(catalogMarkup);
+const markupKeys = [...html.matchAll(/data-i18n(?:-aria|-title)?="(\w+)"/g)].map(match => match[1]);
+const literalKeys = [...transport.matchAll(/\bt\('(\w+)'\)/g)].map(match => match[1]);
+const stateKeys = ['idle', 'connecting', 'connected', 'reconnecting'].flatMap(state => [state, state + 'Status']);
+const keysUsed = new Set([...markupKeys, ...literalKeys, ...stateKeys, 'switchLanguage',
+  'portrait', 'landscape', 'switchPortrait', 'switchLandscape', 'fullscreen', 'exitFullscreen',
+  'autoRemote', 'autoRace']);
+for (const [language, messages] of Object.entries(catalog)) {
+  assert.deepEqual(new Set(Object.keys(messages)), keysUsed, language + ' catalog key coverage');
+  assert.ok(Object.values(messages).every(value => typeof value === 'string' && value.trim()));
+}
+assert.deepEqual(Object.keys(catalog).sort(), ['en', 'zh']);
+assert.doesNotMatch(html.replace(catalogMarkup, ''), /\p{Script=Han}/u);
+assert.doesNotMatch(transport, /\p{Script=Han}/u);
 assert.equal(inline.trim(), transport.trim(), 'The standalone and QR views share the same input logic');
 const kidsDisc = html.match(/<main id="deck-kids"[^>]*>[\s\S]*?<div class="action-disc">([\s\S]*?)<\/main>/)[1];
 const proDeck = html.match(/<main id="deck-pro"[^>]*>([\s\S]*?)<\/main>/)[1];
@@ -52,16 +72,26 @@ assert.deepEqual(actionCommands, ['fire', 'brake', 'accel']);
 const accelMarkup = /<button\b[^>]*\bdata-cmd="accel"[^>]*>[\s\S]*?<\/button>/;
 assert.equal(kidsDisc.match(accelMarkup)[0], proDeck.match(accelMarkup)[0]);
 
-function runPage(script, { width = 390, height = 844, orientation } = {}) {
+function runPage(script, {
+  width = 390, height = 844, orientation, language = 'zh-CN', search = '', storage = new Map(),
+} = {}) {
   const tabs = ['kids', 'pro', 'menu'].map(mode => element({ mode }));
   tabs[0].classList.add('active');
   const buttons = Object.fromEntries(actionCommands.map(cmd => [cmd, element({ cmd })]));
   const sticks = { 'stick-kids': element(), 'stick-pro': element() };
   const views = new Map(Object.entries(sticks));
+  const connLabel = element();
+  connLabel.parentElement = element();
+  views.set('conn-label', connLabel);
+  views.set('controller-messages', { textContent: catalogMarkup });
   const window = { ...element(), innerWidth: width, innerHeight: height, screen: { orientation } };
   const document = {
     ...element(),
-    querySelectorAll: selector => selector === '.seg-btn' ? tabs : Object.values(buttons),
+    documentElement: element(),
+    querySelectorAll: selector => ({
+      '.seg-btn': tabs, '[data-cmd]': Object.values(buttons),
+      '[data-i18n]': tabs,
+    })[selector] || [],
     getElementById(id) {
       if (!views.has(id)) views.set(id, element());
       return views.get(id);
@@ -91,17 +121,17 @@ function runPage(script, { width = 390, height = 844, orientation } = {}) {
     timeouts.delete(pending[0]);
     pending[1].callback();
   }
-  const storage = new Map();
+  tabs.forEach(tab => { tab.dataset.i18n = tab.dataset.mode === 'menu' ? 'remote' : tab.dataset.mode; });
   vm.runInNewContext(script, {
-    document, window, WebSocket, navigator: {}, performance: { now: () => 0 },
-    location: { protocol: 'http:', host: '192.168.1.2:8765' },
+    document, window, WebSocket, URLSearchParams, navigator: { language }, performance: { now: () => 0 },
+    location: { protocol: 'http:', host: '192.168.1.2:8765', search },
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     setTimeout: (callback, delay) => (timeouts.set(++timer, { callback, delay }), timer),
     clearTimeout: id => timeouts.delete(id),
     setInterval: () => ++timer, clearInterval() {},
   });
   return {
-    buttons, sticks, window, document, sockets, timeouts, runTimeout,
+    buttons, sticks, tabs, window, document, sockets, timeouts, runTimeout,
     resize(width, height) {
       window.innerWidth = width;
       window.innerHeight = height;
@@ -149,7 +179,7 @@ runTimeout(380);
 assert.deepEqual(keys(phone).slice(-2), [['dpad_right', false], ['dpad_right', true]]);
 window.emit('blur');
 assert.deepEqual(keys(phone).slice(-1), [['dpad_right', false]]);
-assert.equal(timeouts.size, 0, 'Blur cancels repeats');
+assert.ok([...timeouts.values()].every(task => task.delay === 2200), 'Blur cancels repeats');
 fire.emit('pointerdown');
 phone.state('race');
 assert.deepEqual(keys(phone).slice(-2), [['dpad_ok', true], ['dpad_ok', false]]);
@@ -259,7 +289,8 @@ point(orientationStick, 'pointerdown', 100, 60);
 orientationPage.resize(844, 390);
 expectOrientation('landscape', false, '竖屏');
 assert.deepEqual(keys(orientationPhone).slice(-2), [['dpad_left', true], ['dpad_left', false]]);
-assert.equal(orientationPage.timeouts.size, 0, 'Physical rotation cancels menu repeat');
+assert.ok([...orientationPage.timeouts.values()].every(task => task.delay === 2200),
+  'Physical rotation cancels menu repeat');
 point(orientationStick, 'pointerdown', 60, 100);
 toggleOrientation.emit('click');
 expectOrientation('portrait', false, '横屏');
@@ -273,5 +304,37 @@ assert.equal(autoStage.classList.contains('rotated'), false);
 autoPage.resize(375, 667);
 assert.equal(autoStage.dataset.layout, 'portrait');
 assert.equal(autoStage.classList.contains('rotated'), false);
+
+const storage = new Map();
+const bilingual = runPage(inline, { language: 'zh-Hans-SG', search: '?lang=en', storage });
+const find = id => bilingual.document.getElementById(id);
+const switchLanguage = () => find('btn-language').emit('click');
+assert.equal(bilingual.document.documentElement.lang, 'zh-CN');
+assert.equal(find('connection-overlay').hidden, false);
+assert.equal(find('connection-message').textContent, catalog.zh.connectingStatus);
+switchLanguage();
+assert.equal(bilingual.document.documentElement.lang, 'en');
+assert.equal(bilingual.document.title, catalog.en.title);
+assert.deepEqual(bilingual.tabs.map(tab => tab.textContent), ['Kids', 'Pro', 'Remote']);
+assert.equal(find('connection-message').textContent, catalog.en.connectingStatus);
+const link = bilingual.sockets[0];
+link.onopen();
+link.state('menu');
+assert.equal(find('connection-overlay').hidden, true);
+assert.equal(find('mode-toast').textContent, catalog.en.autoRemote);
+switchLanguage();
+assert.equal(find('mode-toast').textContent, catalog.zh.autoRemote);
+link.state('race');
+assert.equal(find('mode-toast').textContent, catalog.zh.autoRace);
+bilingual.runTimeout(2200);
+assert.equal(find('mode-toast').hidden, true);
+link.close();
+assert.equal(find('connection-message').textContent, catalog.zh.reconnectingStatus);
+switchLanguage();
+assert.equal(find('connection-message').textContent, catalog.en.reconnectingStatus);
+assert.equal(runPage(inline, { language: 'zh-CN', search: '?lang=zh', storage }).document.title, catalog.en.title);
+assert.equal(runPage(inline, { language: 'fr', search: '?lang=zh' }).document.title, catalog.en.title);
+assert.equal(runPage(inline, { language: '', search: '?lang=zh' }).document.title, catalog.zh.title);
+assert.equal(runPage(inline, { language: '', search: '?lang=fr' }).document.title, catalog.en.title);
 
 console.log('Controller input, orientation fallback, rotated axes and release checks passed');

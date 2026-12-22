@@ -66,7 +66,7 @@ public final class LanControllerServer implements Closeable {
     public static byte[] makePlayPage(byte[] approvedPage, byte[] transport) {
         String html = new String(approvedPage, StandardCharsets.UTF_8);
         int start = html.indexOf("<script>");
-        int end = html.lastIndexOf("</script>");
+        int end = html.indexOf("</script>", start);
         if (start < 0 || end <= start || html.indexOf("<script>", start + 1) >= 0) {
             throw new IllegalArgumentException("Expected one inline controller script");
         }
@@ -277,7 +277,14 @@ public final class LanControllerServer implements Closeable {
                 respond(out, "405 Method Not Allowed", "Allow: GET\r\n");
                 return;
             }
-            switch (start[1]) {
+            String route = start[1];
+            int query = route.indexOf('?');
+            if (query >= 0) {
+                String page = route.substring(0, query);
+                if ("/".equals(page) || "/index.html".equals(page) || "/play".equals(page))
+                    route = page;
+            }
+            switch (route) {
                 case "/":
                 case "/index.html":
                     respond(out, "200 OK", "", "text/html; charset=utf-8", approvedPage);

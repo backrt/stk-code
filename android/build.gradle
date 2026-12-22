@@ -83,7 +83,7 @@ android
     defaultConfig
     {
         applicationId tvApplicationId
-        versionCode((project.findProperty('version_code') ?: '2').toInteger())
+        versionCode((project.findProperty('version_code') ?: '3').toInteger())
         versionName stkVersion
         minSdkVersion min_sdk_version.toInteger()
         compileSdkVersion compile_sdk_version.toInteger()

@@ -31,6 +31,8 @@ void AndroidGentvHome::PendingAction::enqueue(const char* action)
 #include "states_screens/main_menu_screen.hpp"
 #include "states_screens/options/options_screen_general.hpp"
 #include "states_screens/state_manager.hpp"
+#include "utils/string_utils.hpp"
+#include "utils/translation.hpp"
 
 #include <jni.h>
 
@@ -113,7 +115,7 @@ void AndroidGentvHome::dispatch()
     auto* players = PlayerManager::get();
     if (players->getNumPlayers() == 0)
     {
-        players->setCurrentPlayer(players->addNewPlayer(L"Player"));
+        players->setCurrentPlayer(players->addNewPlayer(_("Player")));
         players->save();
     }
     players->enforceCurrentPlayer();

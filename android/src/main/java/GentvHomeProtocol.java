@@ -17,33 +17,36 @@ final class GentvHomeProtocol
 
     private enum Shortcut
     {
-        SINGLE_RACE("single-race", "单人竞速", "Single Race", "选车即跑", "Pick & Race"),
-        STORY_MODE("story-mode", "故事模式", "Story Mode", "闯关冒险", "Story Challenges"),
-        SETTINGS("settings", "游戏设置", "Settings", "辅助与手柄", "Assist & Controls");
+        SINGLE_RACE("single-race", R.string.ghcp_single_race_title, R.string.ghcp_single_race_subtitle),
+        STORY_MODE("story-mode", R.string.ghcp_story_mode_title, R.string.ghcp_story_mode_subtitle),
+        SETTINGS("settings", R.string.ghcp_settings_title, R.string.ghcp_settings_subtitle);
 
-        final String id, titleZh, titleEn, subtitleZh, subtitleEn;
+        final String id;
+        final int title, subtitle;
 
-        Shortcut(String id, String titleZh, String titleEn, String subtitleZh, String subtitleEn)
+        Shortcut(String id, int title, int subtitle)
         {
             this.id = id;
-            this.titleZh = titleZh;
-            this.titleEn = titleEn;
-            this.subtitleZh = subtitleZh;
-            this.subtitleEn = subtitleEn;
+            this.title = title;
+            this.subtitle = subtitle;
         }
+    }
+
+    interface Strings
+    {
+        String get(int id);
     }
 
     static final class Artwork
     {
-        final int raceHero, raceWide, story, settings, background;
+        final int raceHero, raceWide, story, settings;
 
-        Artwork(int raceHero, int raceWide, int story, int settings, int background)
+        Artwork(int raceHero, int raceWide, int story, int settings)
         {
             this.raceHero = raceHero;
             this.raceWide = raceWide;
             this.story = story;
             this.settings = settings;
-            this.background = background;
         }
 
         private int cover(Shortcut shortcut, boolean grid)
@@ -137,11 +140,21 @@ final class GentvHomeProtocol
         return null;
     }
 
-    static String snapshot(String packageName, String activityClass, String locale,
+    static Locale requestedLocale(String languageTag)
+    {
+        if (languageTag == null) return null;
+        Locale locale = Locale.forLanguageTag(languageTag.replace('_', '-'));
+        return locale.getLanguage().isEmpty() ? null : locale;
+    }
+
+    private static String quote(String text)
+    {
+        return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
+    static String snapshot(String packageName, String activityClass, Strings strings,
                            boolean grid, Artwork artwork)
     {
-        boolean chinese = locale != null && "zh".equals(Locale.forLanguageTag(locale).getLanguage());
-        // All JSON strings are fixed copy or Android's package and class identifiers.
         String component = packageName + "/" + activityClass;
         // Resource IDs resolve through the installed table even when APK entry paths are shortened.
         String resource = "android.resource://" + packageName + "/";
@@ -149,19 +162,17 @@ final class GentvHomeProtocol
         json.append("{\"protocolMajor\":").append(MAJOR)
             .append(",\"snapshotId\":\"minikart-tv-1\",\"template\":\"")
             .append(grid ? "media_grid" : "media_row")
-            .append("\",\"title\":\"").append(chinese ? "快速开始" : "Quick Start")
-            .append("\",\"background\":\"").append(resource).append(artwork.background)
-            .append("\",\"privacy\":\"public\",\"ttlSeconds\":300,\"items\":[");
+            .append("\",\"title\":").append(quote(strings.get(R.string.ghcp_home_title)))
+            .append(",\"privacy\":\"public\",\"ttlSeconds\":300,\"items\":[");
         for (Shortcut shortcut : Shortcut.values())
         {
             if (shortcut != Shortcut.SINGLE_RACE) json.append(',');
             json.append("{\"id\":\"").append(shortcut.id)
-                .append("\",\"title\":\"").append(chinese ? shortcut.titleZh : shortcut.titleEn)
-                .append("\",\"image\":\"").append(resource).append(artwork.cover(shortcut, grid)).append('"');
+                .append("\",\"title\":").append(quote(strings.get(shortcut.title)))
+                .append(",\"subtitle\":").append(quote(strings.get(shortcut.subtitle)))
+                .append(",\"image\":\"").append(resource).append(artwork.cover(shortcut, grid)).append('"');
             if (grid && shortcut != Shortcut.SINGLE_RACE)
                 json.append(",\"showCaption\":true");
-            else
-                json.append(",\"subtitle\":\"").append(chinese ? shortcut.subtitleZh : shortcut.subtitleEn).append('"');
             json.append(",\"activity\":\"").append(component)
                 .append("\",\"actionId\":\"").append(shortcut.id).append("\"}");
         }

@@ -3,11 +3,13 @@ package org.supertuxkart.stk_dbg;
 
 import android.app.Service;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -16,11 +18,13 @@ import android.os.Message;
 import android.os.Messenger;
 import android.os.RemoteException;
 
+import java.util.Locale;
+
 public final class GentvHomeContentService extends Service
 {
     private static final GentvHomeProtocol.Artwork ARTWORK = new GentvHomeProtocol.Artwork(
         R.drawable.ghcp_card_single_race_hero, R.drawable.ghcp_card_single_race_wide,
-        R.drawable.ghcp_card_story_mode, R.drawable.ghcp_card_settings, R.drawable.ghcp_home_bg);
+        R.drawable.ghcp_card_story_mode, R.drawable.ghcp_card_settings);
 
     private static final String[] HOME_CATEGORIES = {
         Intent.CATEGORY_HOME,
@@ -56,9 +60,10 @@ public final class GentvHomeContentService extends Service
             Bundle args = request.getData();
             if (args.getInt("protocolMajor") != GentvHomeProtocol.MAJOR) return true;
             boolean grid = args.getBoolean(GentvHomeProtocol.MEDIA_GRID_CAPABILITY, false);
+            Context localized = localizedContext(args.getString("locale"));
             Bundle data = new Bundle();
             data.putString("snapshot", GentvHomeProtocol.snapshot(getPackageName(),
-                SuperTuxKartActivity.class.getName(), args.getString("locale"), grid, ARTWORK));
+                SuperTuxKartActivity.class.getName(), localized::getString, grid, ARTWORK));
             Message response = Message.obtain(null, GentvHomeProtocol.SNAPSHOT);
             response.arg1 = request.arg1;
             response.setData(data);
@@ -69,6 +74,15 @@ public final class GentvHomeContentService extends Service
             // The caller left, its package changed, or the request could not be decoded.
         }
         return true;
+    }
+
+    private Context localizedContext(String languageTag)
+    {
+        Locale locale = GentvHomeProtocol.requestedLocale(languageTag);
+        if (locale == null) return this;
+        Configuration override = new Configuration();
+        override.setLocale(locale);
+        return createConfigurationContext(override);
     }
 
     @Override

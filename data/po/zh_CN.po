@@ -5310,6 +5310,7 @@ msgstr "排名"
 
 #. I18N: Show above the player list in server info dialog, tell
 #. the user name on server
+#. I18N: Default name of the player created when starting from TV or a GenTV shortcut
 #: src/states_screens/dialogs/server_info_dialog.cpp:133
 msgid "Player"
 msgstr "玩家"

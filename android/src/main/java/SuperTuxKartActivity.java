@@ -67,6 +67,7 @@ import java.io.InputStream;
 import java.net.Inet4Address;
 import java.util.ArrayDeque;
 import java.util.EnumSet;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Set;
 
@@ -385,7 +386,13 @@ public class SuperTuxKartActivity extends SDLActivity
     {
         super.onConfigurationChanged(configuration);
         if (m_lan_overlay != null)
+        {
             m_lan_overlay.setLayoutParams(m_lan_overlay.layoutInGame());
+            m_lan_overlay.refreshStrings();
+        }
+        if (m_lan_dialog != null)
+            m_lan_dialog.refreshStrings();
+        updateLanViews();
     }
     // ------------------------------------------------------------------------
     @Override
@@ -1016,21 +1023,28 @@ public class SuperTuxKartActivity extends SDLActivity
     // ------------------------------------------------------------------------
     public String getLocaleString()
     {
-        String language = "";
-        if (mCurrentLocale != null)
+        Configuration config = getResources().getConfiguration();
+        Locale locale = Build.VERSION.SDK_INT >= 24 && !config.getLocales().isEmpty()
+            ? config.getLocales().get(0) : config.locale;
+        if (locale == null)
+            locale = Locale.getDefault();
+
+        String language = locale.getLanguage();
+        String country = locale.getCountry();
+        if ("zh".equals(language))
         {
-            language = mCurrentLocale.getLanguage();
-            if (language == "iw")
-                language = "he";
-            else if (language == "in")
-                language = "id";
-            else if (language == "ji")
-                language = "yi";
-            String country = mCurrentLocale.getCountry();
-            if (country != "")
-                language += "_" + country;
+            String script = locale.getScript();
+            boolean traditional = "Hant".equals(script) || (script.isEmpty() &&
+                ("TW".equals(country) || "HK".equals(country) || "MO".equals(country)));
+            return traditional ? "zh_TW" : "zh_CN";
         }
-        return language;
+        if ("iw".equals(language))
+            language = "he";
+        else if ("in".equals(language))
+            language = "id";
+        else if ("ji".equals(language))
+            language = "yi";
+        return country.isEmpty() ? language : language + "_" + country;
     }
 
 }

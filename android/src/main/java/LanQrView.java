@@ -8,6 +8,8 @@ import android.graphics.Paint;
 import android.os.Build;
 import android.view.View;
 
+import org.supertuxkart.stk_dbg.R;
+
 /** Shared QR view for the large dialog and the in-game overlay. */
 final class LanQrView extends View {
     private final Paint ink = new Paint();
@@ -20,7 +22,11 @@ final class LanQrView extends View {
         ink.setFilterBitmap(false);
         setBackgroundColor(Color.WHITE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setForceDarkAllowed(false);
-        setContentDescription("手机手柄二维码");
+        refreshContentDescription();
+    }
+
+    void refreshContentDescription() {
+        setContentDescription(getContext().getText(R.string.phone_controller_qr_description));
     }
 
     void setCode(String url) {

@@ -29,10 +29,12 @@ public final class LanControllerDialog extends Dialog {
     private static final int GREEN = 0xff246948;
     private final float density;
     private final int cardWidth;
+    private final TextView title;
     private final TextView address;
     private final TextView status;
     private final TextView instructions;
     private final LanQrView qr;
+    private final Button close;
     private String url;
 
     public LanControllerDialog(Activity activity) {
@@ -50,9 +52,7 @@ public final class LanControllerDialog extends Dialog {
         card.setPadding(dp(24), dp(compact ? 14 : 22), dp(24), dp(compact ? 12 : 18));
         card.setBackground(panel(Color.WHITE, dp(26)));
 
-        String heading = getContext().getString(R.string.phone_controller_title,
-                getContext().getString(R.string.app_name));
-        TextView title = label(activity, heading, compact ? 23 : 28, INK, true);
+        title = label(activity, "", compact ? 23 : 28, INK, true);
         card.addView(title);
 
         status = label(activity, "", 14, MUTED, true);
@@ -65,15 +65,14 @@ public final class LanControllerDialog extends Dialog {
 
         address = label(activity, "", compact ? 18 : 22, INK, true);
         address.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        address.setMaxLines(1);
+        address.setMaxLines(2);
         add(card, address, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 0);
 
-        instructions = label(activity, "① 同一 Wi-Fi    ② 微信／相机扫码    ③ 手机变手柄",
+        instructions = label(activity, "",
                 compact ? 13 : 15, MUTED, false);
         add(card, instructions, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, compact ? 5 : 9);
 
-        Button close = new Button(activity);
-        close.setText("关闭 · OK / 返回");
+        close = new Button(activity);
         close.setAllCaps(false);
         close.setTextSize(compact ? 14 : 16);
         close.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -96,7 +95,15 @@ public final class LanControllerDialog extends Dialog {
             window.setDimAmount(0.56f);
             window.setGravity(Gravity.CENTER);
         }
+        refreshStrings();
         close.requestFocus();
+    }
+
+    public void refreshStrings() {
+        title.setText(getContext().getString(R.string.phone_controller_title,
+                getContext().getString(R.string.app_name)));
+        close.setText(R.string.phone_controller_close);
+        qr.refreshContentDescription();
     }
 
     @Override public void show() {
@@ -127,8 +134,10 @@ public final class LanControllerDialog extends Dialog {
         url = newUrl;
         boolean ready = url != null;
         qr.setVisibility(ready ? View.VISIBLE : View.GONE);
-        address.setText(ready ? url : noNetwork ? "请连接 Wi-Fi" : "暂时无法开启手机手柄");
+        address.setText(ready ? url : getContext().getText(noNetwork ?
+                R.string.phone_controller_no_network : R.string.phone_controller_unavailable));
         // Long private IPv4 addresses plus the /play route can exceed compact TV widths.
+        address.setMaxLines(ready ? 1 : 2);
         if (ready) {
             address.setTextScaleX(1f);
             float width = address.getPaint().measureText(url);
@@ -138,10 +147,11 @@ public final class LanControllerDialog extends Dialog {
         } else {
             address.setTextScaleX(1f);
         }
-        instructions.setText(ready ? "① 同一 Wi-Fi    ② 微信／相机扫码    ③ 手机变手柄" :
-                noNetwork ? "电视与手机连接同一 Wi-Fi 后即可扫码" : "请用遥控器关闭弹窗后重试");
+        instructions.setText(ready ? R.string.phone_controller_steps : noNetwork ?
+                R.string.phone_controller_same_network : R.string.phone_controller_retry);
         boolean connected = ready && connections > 0;
-        status.setText(connected ? "1P 手机已连接" : ready ? "等待扫码" : "暂未就绪");
+        status.setText(connected ? R.string.phone_controller_connected : ready ?
+                R.string.phone_controller_waiting : R.string.phone_controller_not_ready);
         status.setTextColor(connected ? GREEN : MUTED);
         status.setBackground(panel(connected ? 0xffe4f4eb : 0xffedf0f2, dp(16)));
     }

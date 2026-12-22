@@ -14,10 +14,13 @@ import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 
+import org.supertuxkart.stk_dbg.R;
+
 /** A passive pairing card drawn above the game surface. UI thread only. */
 public final class LanControllerOverlay extends LinearLayout {
     private static final int FADE_MS = 180;
     private final LanQrView qr;
+    private final TextView title;
     private final TextView address;
     private boolean showing;
     private String encodedUrl;
@@ -40,8 +43,7 @@ public final class LanControllerOverlay extends LinearLayout {
         makePassive(qr);
         addView(qr, new LayoutParams(dp(108), dp(108)));
 
-        TextView title = line(context, 13, 0xff262b32);
-        title.setText("手机扫码变手柄");
+        title = line(context, 13, 0xff262b32);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         LayoutParams titleParams = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         titleParams.topMargin = dp(5);
@@ -52,7 +54,13 @@ public final class LanControllerOverlay extends LinearLayout {
         LayoutParams addressParams = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         addressParams.topMargin = dp(2);
         addView(address, addressParams);
+        refreshStrings();
         setVisibility(GONE);
+    }
+
+    public void refreshStrings() {
+        title.setText(R.string.phone_controller_overlay_title);
+        qr.refreshContentDescription();
     }
 
     public RelativeLayout.LayoutParams layoutInGame() {

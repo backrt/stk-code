@@ -2,9 +2,17 @@
 package org.supertuxkart.stk_dbg;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 
 public final class GentvHomeProtocolTest
 {
@@ -14,30 +22,62 @@ public final class GentvHomeProtocolTest
     private static final String ACTIVITY = "org.supertuxkart.stk_dbg.SuperTuxKartActivity";
     // Distinct test resource IDs, independent of any particular APK's table.
     private static final GentvHomeProtocol.Artwork ARTWORK = new GentvHomeProtocol.Artwork(
-        0x7f020100, 0x7f020101, 0x7f020102, 0x7f020103, 0x7f020104);
+        0x7f020100, 0x7f020101, 0x7f020102, 0x7f020103);
 
-    public static void main(String[] args)
+    public static void main(String[] args) throws Exception
     {
         verifyHosts();
         verifyLaunchQueue();
-        verifySnapshot("zh-CN", true, "快速开始");
-        verifySnapshot(null, false, "Quick Start");
-        for (String locale : args)
+        Path resources = Paths.get(args[0]);
+        GentvHomeProtocol.Strings en = readStrings(resources.resolve("values/strings.xml"));
+        GentvHomeProtocol.Strings zh = readStrings(resources.resolve("values-zh/strings.xml"));
+        check("Scan to use your phone".equals(en.get(R.string.phone_controller_overlay_title)), "English overlay");
+        check("手机扫码变手柄".equals(zh.get(R.string.phone_controller_overlay_title)), "Chinese overlay");
+        check("Phone controller QR code".equals(en.get(R.string.phone_controller_qr_description)), "English QR accessibility");
+        check("手机手柄二维码".equals(zh.get(R.string.phone_controller_qr_description)), "Chinese QR accessibility");
+        check(GentvHomeProtocol.requestedLocale(null) == null, "Absent locale uses service resources");
+        check(GentvHomeProtocol.requestedLocale("") == null, "Empty locale uses service resources");
+        check(Locale.SIMPLIFIED_CHINESE.equals(GentvHomeProtocol.requestedLocale("zh_CN")), "Accept underscore locale");
+        verifySnapshot(zh, true, "快速开始");
+        verifySnapshot(en, false, "Quick Start");
+        for (int i = 1; i < args.length; i++)
         {
-            String title = locale.startsWith("zh") ? "快速开始" : "Quick Start";
-            System.out.println(verifySnapshot(locale, true, title));
-            System.out.println(verifySnapshot(locale, false, title));
+            Locale locale = GentvHomeProtocol.requestedLocale(args[i]);
+            boolean chinese = locale != null && "zh".equals(locale.getLanguage());
+            String title = chinese ? "快速开始" : "Quick Start";
+            System.out.println(verifySnapshot(chinese ? zh : en, true, title));
+            System.out.println(verifySnapshot(chinese ? zh : en, false, title));
         }
     }
 
-    private static String verifySnapshot(String locale, boolean grid, String title)
+    private static GentvHomeProtocol.Strings readStrings(Path file) throws Exception
     {
-        String snapshot = GentvHomeProtocol.snapshot(PACKAGE, ACTIVITY, locale, grid, ARTWORK);
+        Map<String, String> translations = new HashMap<>();
+        NodeList entries = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(file.toFile()).getElementsByTagName("string");
+        for (int i = 0; i < entries.getLength(); i++)
+        {
+            Element entry = (Element)entries.item(i);
+            translations.put(entry.getAttribute("name"), entry.getTextContent());
+        }
+        Map<Integer, String> resources = new HashMap<>();
+        for (java.lang.reflect.Field entry : R.string.class.getFields())
+        {
+            String text = translations.get(entry.getName());
+            check(text != null && !text.trim().isEmpty(), "Missing resource " + entry.getName());
+            resources.put(entry.getInt(null), text);
+        }
+        return resources::get;
+    }
+
+    private static String verifySnapshot(GentvHomeProtocol.Strings strings, boolean grid, String title)
+    {
+        String snapshot = GentvHomeProtocol.snapshot(PACKAGE, ACTIVITY, strings, grid, ARTWORK);
         String resource = "android.resource://" + PACKAGE + "/";
         check(snapshot.getBytes(StandardCharsets.UTF_8).length <= 65_536, "GHCP UTF-8 packet size");
         check(snapshot.contains(grid ? "\"template\":\"media_grid\"" : "\"template\":\"media_row\""), "Template");
         check(snapshot.contains("\"title\":\"" + title + "\""), "Localized snapshot title");
-        check(snapshot.contains("\"background\":\"" + resource + ARTWORK.background + "\""), "Background URI");
+        check(!snapshot.contains("\"background\""), "Preserve the host wallpaper");
         for (int id : new int[] {grid ? ARTWORK.raceHero : ARTWORK.raceWide, ARTWORK.story, ARTWORK.settings})
             check(snapshot.contains("\"image\":\"" + resource + id + "\""), "Card image URI " + id);
         check(snapshot.contains("\"showCaption\":true") == grid, "Grid-only cover captions");

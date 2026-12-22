@@ -380,11 +380,14 @@ Translations::Translations() //: m_dictionary_manager("UTF-16")
     }
     else
     {
+        // Android's System option reads the Activity configuration through JNI.
+#ifndef ANDROID
         const char *p_lang = getenv("LANG");
 
         if(p_lang)
             language = p_lang;
         else
+#endif
         {
 #ifdef __SWITCH__
             uint64_t languageStr = 0;

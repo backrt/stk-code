@@ -38,7 +38,7 @@ Package name=com.backrt.kidskart id=7f
       () "Mini Kart TV"
 """
 TV_BADGING = """\
-package: name='com.backrt.kidskart' versionCode='2' versionName='1.5'
+package: name='com.backrt.kidskart' versionCode='3' versionName='1.5'
 leanback-launchable-activity: name='org.supertuxkart.stk_dbg.SuperTuxKartActivity' label='Mini Kart TV' icon='' banner='res/tv1.png'
 """
 TV_RESOURCES = RESOURCE_DUMP + """\
@@ -73,7 +73,7 @@ class GentvArtworkApkTest(unittest.TestCase):
         self.verify()
 
     def test_rejects_missing_compressed_or_oversized_artwork(self):
-        name = "ghcp_home_bg"
+        name = "ghcp_card_story_mode"
         for option, message in (("omit", "Missing GHCP drawable"),
                                 ("compressed", "stored uncompressed"), ("oversized", "2 MiB")):
             with self.subTest(option=option), self.assertRaisesRegex(ValueError, message):
@@ -128,7 +128,7 @@ class TvLauncherApkTest(unittest.TestCase):
 GHCP_MANIFEST_DUMP = """
 N: android=http://schemas.android.com/apk/res/android (line=2)
   E: manifest (line=2)
-    A: android:versionCode(0x0101021b)=2
+    A: android:versionCode(0x0101021b)=3
       E: queries (line=5)
           E: package (line=6)
             A: android:name(0x01010003)="com.gentv.tv" (Raw: "com.gentv.tv")
@@ -170,7 +170,7 @@ N: android=http://schemas.android.com/apk/res/android (line=2)
 
 class GentvManifestTest(unittest.TestCase):
     @staticmethod
-    def verify(dump, version_code=2):
+    def verify(dump, version_code=3):
         with patch.object(assets.subprocess, "run",
                           return_value=subprocess.CompletedProcess([], 0, dump, "")) as run:
             assets.verify_gentv_manifest("app.apk", "aapt2", version_code)
@@ -181,9 +181,9 @@ class GentvManifestTest(unittest.TestCase):
 
     def test_checks_typed_meta_data_and_version_code(self):
         self.verify(GHCP_MANIFEST_DUMP.replace("android:", assets.ANDROID_NS + ":"))
-        self.verify(GHCP_MANIFEST_DUMP.replace("versionCode(0x0101021b)=2", "versionCode(0x0101021b)=57"), 57)
+        self.verify(GHCP_MANIFEST_DUMP.replace("versionCode(0x0101021b)=3", "versionCode(0x0101021b)=57"), 57)
         for old, new, error in (
-            ("versionCode(0x0101021b)=2", "versionCode(0x0101021b)=1", "versionCode"),
+            ("versionCode(0x0101021b)=3", "versionCode(0x0101021b)=2", "versionCode"),
             ("value(0x01010024)=1", 'value(0x01010024)="1"', "PROTOCOL_MAJOR"),
             ('value(0x01010024)="org.', 'value(0x01010024)="wrong.', "CONTENT_SERVICE"),
             ("launchMode(0x0101001d)=2", "launchMode(0x0101001d)=1", "singleTask"),

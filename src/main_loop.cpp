@@ -603,7 +603,7 @@ void MainLoop::run()
                     GUIEngine::getCurrentScreen() == RegisterScreen::getInstance())
                 {
                     auto* players = PlayerManager::get();
-                    players->setCurrentPlayer(players->addNewPlayer(L"Player"));
+                    players->setCurrentPlayer(players->addNewPlayer(_("Player")));
                     players->save();
                     StateManager::get()->resetAndGoToScreen(MainMenuScreen::getInstance());
                 }
