@@ -428,7 +428,7 @@ public:
     void startNew(bool from_overworld);
     void next();
     void rerunRace();
-    void exitRace(bool delete_world=true);
+    void exitRace(bool delete_world=true, bool show_gp_results=true);
     void startGP(const GrandPrixData &gp, bool from_overworld,
                  bool continue_saved_gp);
     void saveGP();

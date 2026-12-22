@@ -186,7 +186,7 @@ fi
 
 if [ -z "$PROJECT_CODE" ]; then
     if [ $IS_DEBUG_BUILD -ne 0 ]; then
-        PROJECT_CODE="1"
+        PROJECT_CODE="2"
     else
         echo "Error: Variable PROJECT_CODE is not set."
         exit 1

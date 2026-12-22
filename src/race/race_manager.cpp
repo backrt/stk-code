@@ -914,16 +914,17 @@ void RaceManager::computeGPRanks()
 /** \brief Exit a race (and don't start the next one)
  * \note In GP, displays the GP result screen first
  * \param delete_world If set deletes the world.
+ * \param show_gp_results Whether completing a GP can start its results cutscene.
  */
-void RaceManager::exitRace(bool delete_world)
+void RaceManager::exitRace(bool delete_world, bool show_gp_results)
 {
     // Only display the grand prix result screen if all tracks
     // were finished, and not when a race is aborted.
     MessageQueue::discardStatic();
     ProcessType type = STKProcess::getType();
 
-    if ( m_major_mode==MAJOR_MODE_GRAND_PRIX &&
-         m_track_number==(int)m_tracks.size()   )
+    if (show_gp_results && m_major_mode == MAJOR_MODE_GRAND_PRIX &&
+        m_track_number == static_cast<int>(m_tracks.size()))
     {
         PlayerManager::getCurrentPlayer()->grandPrixFinished();
         if (m_major_mode == MAJOR_MODE_GRAND_PRIX &&

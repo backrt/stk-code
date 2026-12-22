@@ -281,6 +281,9 @@ extern "C" {
 #include "tracks/arena_graph.hpp"
 #include "tracks/track.hpp"
 #include "tracks/track_manager.hpp"
+#ifdef ANDROID
+#include "utils/android_gentv_home.hpp"
+#endif
 #include "utils/command_line.hpp"
 #include "utils/constants.hpp"
 #include "utils/crash_reporting.hpp"
@@ -2419,6 +2422,9 @@ int main(int argc, char *argv[])
             exit(0);
         }
 
+#ifdef ANDROID
+        const bool gentv_startup = AndroidGentvHome::hasPendingAction();
+#endif
 #ifndef SERVER_ONLY
         if (!GUIEngine::isNoGraphics())
         {
@@ -2443,13 +2449,12 @@ int main(int argc, char *argv[])
             #ifdef MOBILE_STK
             if (UserConfigParams::m_multitouch_controls == MULTITOUCH_CONTROLS_UNDEFINED)
             {
-                bool android_tv = false;
+                bool skip_touch_setup = false;
 #ifdef ANDROID
-                // For some android tv sdl returns a touch screen device even it
-                // doesn't have
-                android_tv = SDL_IsAndroidTV();
+                // Some TVs report a touch device. A GenTV shortcut also skips touch setup.
+                skip_touch_setup = SDL_IsAndroidTV() || gentv_startup;
 #endif
-                if (!android_tv && irr_driver->getDevice()->supportsTouchDevice())
+                if (!skip_touch_setup && irr_driver->getDevice()->supportsTouchDevice())
                 {
                     InitAndroidDialog* init_android = new InitAndroidDialog(
                                                                     0.8f, 0.8f);
@@ -2529,14 +2534,15 @@ int main(int argc, char *argv[])
         }
         else if (!UserConfigParams::m_no_start_screen)
         {
-            bool created_tv_player = false;
+            bool skip_login = false;
 #ifdef ANDROID
-            if (SDL_IsAndroidTV() && PlayerManager::get()->getNumPlayers() == 0)
+            skip_login = gentv_startup;
+            if ((SDL_IsAndroidTV() || gentv_startup) && PlayerManager::get()->getNumPlayers() == 0)
             {
                 auto* players = PlayerManager::get();
                 players->setCurrentPlayer(players->addNewPlayer(L"Player"));
                 players->save();
-                created_tv_player = true;
+                skip_login = true;
                 if (UserConfigParams::m_internet_status ==
                     Online::RequestManager::IPERM_NOT_ASKED)
                 {
@@ -2546,17 +2552,15 @@ int main(int argc, char *argv[])
                 }
             }
 #endif
-            if (UserConfigParams::m_enforce_current_player)
+            if (skip_login || UserConfigParams::m_enforce_current_player)
             {
                 PlayerManager::get()->enforceCurrentPlayer();
             }
 
-            // If there is a current player, it was saved in the config file,
-            // so we immediately start the main menu (unless it was requested
-            // to always show the login screen). Otherwise show the login
-            // screen first.
-            if (created_tv_player || (PlayerManager::getCurrentPlayer() &&
-                !UserConfigParams::m_always_show_login_screen))
+            // A GenTV shortcut uses the current local profile. Ordinary
+            // launches still honor the login screen preference.
+            if (PlayerManager::getCurrentPlayer() &&
+                (skip_login || !UserConfigParams::m_always_show_login_screen))
             {
                 MainMenuScreen::getInstance()->push();
             }

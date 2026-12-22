@@ -135,6 +135,10 @@ public class SuperTuxKartActivity extends SDLActivity
     // ------------------------------------------------------------------------
     private native static void pauseRenderingJNI();
     private native static void setLanControllerConnectedJNI(boolean connected);
+    private native static void queueGentvHomeActionJNI(String action);
+
+    private final GentvHomeProtocol.LaunchQueue m_gentv_actions =
+        new GentvHomeProtocol.LaunchQueue(SuperTuxKartActivity::queueGentvHomeActionJNI);
     // ------------------------------------------------------------------------
     private void showExtractProgressPrivate()
     {
@@ -241,6 +245,7 @@ public class SuperTuxKartActivity extends SDLActivity
     public void onCreate(Bundle instance)
     {
         super.onCreate(instance);
+        readGentvHomeAction(getIntent());
         m_android_tv = !mBrokenLibraries && SDLActivity.isAndroidTV();
         m_keyboard_height = new AtomicInteger();
         m_moved_height = new AtomicInteger();
@@ -337,8 +342,38 @@ public class SuperTuxKartActivity extends SDLActivity
     }
     // ------------------------------------------------------------------------
     @Override
+    protected void onNewIntent(Intent intent)
+    {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        readGentvHomeAction(intent);
+    }
+    // ------------------------------------------------------------------------
+    private void readGentvHomeAction(Intent intent)
+    {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        String actionId;
+        try
+        {
+            actionId = intent.getStringExtra(GentvHomeProtocol.ACTION_ID);
+        }
+        catch (RuntimeException malformedExtra)
+        {
+            return;
+        }
+        m_gentv_actions.offer(intent.getAction(), actionId);
+    }
+    // ------------------------------------------------------------------------
+    /** Called synchronously by SDL_main after registration and before unload. */
+    private void setGentvNativeReady(boolean ready)
+    {
+        m_gentv_actions.setNativeReady(ready);
+    }
+    // ------------------------------------------------------------------------
+    @Override
     public void onResume()
     {
+        m_gentv_actions.setResumed(!mBrokenLibraries);
         super.onResume();
         m_lan_resumed = !mBrokenLibraries;
         if (m_lan_resumed)
@@ -356,6 +391,7 @@ public class SuperTuxKartActivity extends SDLActivity
     @Override
     public void onPause()
     {
+        m_gentv_actions.setResumed(false);
         stopLanController();
         super.onPause();
         hideKeyboardNative(false/*clear_text*/);

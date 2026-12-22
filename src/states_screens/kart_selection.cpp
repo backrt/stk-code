@@ -472,15 +472,14 @@ void KartSelectionScreen::init()
                 NULL/*player profile*/);
             w->updateItemDisplay();
 
-            // Player 0 select default kart
-            if (!w->setSelection(UserConfigParams::m_default_kart, 0, true))
+            // setSelection focuses the row that owns the kart and handles input.
+            if (!w->setSelection(UserConfigParams::m_default_kart, PLAYER_ID_GAME_MASTER, true) &&
+                !w->setSelection(0, PLAYER_ID_GAME_MASTER, true))
             {
-                // if kart from config not found, select the first instead
-                w->setSelection(0, 0, true);
+                tabs->setFocusForPlayer(PLAYER_ID_GAME_MASTER);
             }
 
             m_dispatcher->setVisible(false);
-            w->setFocusForPlayer(PLAYER_ID_GAME_MASTER);
         }
         else
         {

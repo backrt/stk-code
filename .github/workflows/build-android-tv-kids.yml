@@ -62,6 +62,10 @@ jobs:
             src/karts/controller/kids_driving_assist.cpp tests/kids_driving_assist_test.cpp \
             -o "$RUNNER_TEMP/kids-driving-assist-test"
           "$RUNNER_TEMP/kids-driving-assist-test"
+          c++ -std=c++11 -Wall -Wextra -Werror -Isrc \
+            src/utils/android_gentv_home.cpp tests/android/gentv_home_action_test.cpp \
+            -o "$RUNNER_TEMP/gentv-home-action-test"
+          "$RUNNER_TEMP/gentv-home-action-test"
       - name: Test LAN controller overlay, QR codes and WebSocket server
         run: |
           mkdir -p "$RUNNER_TEMP/lan-controller-classes"
@@ -85,7 +89,6 @@ jobs:
       APPLICATION_ID: com.backrt.kidskart
       PROJECT_VERSION: '1.5'
       RELEASE_SIGNING_MODE: keystore
-      PROJECT_CODE: ${{ github.run_number }}
       DOWNLOAD_DIR: ${{ runner.temp }}/stk-downloads
       OUTPUT_DIR: ${{ runner.temp }}/stk-dist
       TV_BUILD_CACHE_DIR: ${{ runner.temp }}/stk-cache
@@ -94,6 +97,8 @@ jobs:
       DEPENDENCIES_URL: ${{ vars.STK_ANDROID_DEPENDENCIES_URL }}
     steps:
       - uses: actions/checkout@v4
+      - name: Set the APK version code
+        run: echo "PROJECT_CODE=$((GITHUB_RUN_NUMBER + 1))" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@v3
       - name: Build or restore the Linux SDK, NDK and Gradle image
         uses: docker/build-push-action@v6

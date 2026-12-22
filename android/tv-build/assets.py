@@ -29,6 +29,9 @@ LEAN_MARKER = "data/stk-asset-profile.zh-en"
 LAN_MARKER = "data/stk-tv-lan-controller"
 APPLICATION_ID = "com.backrt.kidskart"
 LAUNCHER_ACTIVITY = "org.supertuxkart.stk_dbg.SuperTuxKartActivity"
+GHCP_SERVICE = "org.supertuxkart.stk_dbg.GentvHomeContentService"
+GHCP_PREFIX = "com.gentv.tv.home."
+ANDROID_NS = "http://schemas.android.com/apk/res/android"
 BANNER_SIZES = {"xhdpi": (320, 180), "xxhdpi": (640, 360), "xxxhdpi": (960, 540)}
 CONTROLLER_RAW = ("tv_controller.html", "tv_controller_transport.js")
 APPROVED_CONTROLLER_SHA = "5a0c3783b168b08e991e70bbaf56ec048e53eba200a442e73704178f556bedd4"
@@ -194,8 +197,8 @@ def controller_resources(checkout):
     return resources
 
 
-def aapt_dump(aapt2, section, archive):
-    dump = subprocess.run([aapt2, "dump", section, str(archive)],
+def aapt_dump(aapt2, section, archive, *options):
+    dump = subprocess.run([aapt2, "dump", section, str(archive), *options],
                           capture_output=True, text=True, encoding="utf-8")
     if dump.returncode:
         detail = dump.stderr.strip() or dump.stdout.strip() or f"exit {dump.returncode}"
@@ -242,6 +245,63 @@ def verify_tv_launcher(apk, archive, aapt2):
                 or struct.unpack(">II", header[16:24]) != dimensions):
             width, height = dimensions
             raise ValueError(f"TV banner for {density} must be a {width}x{height} PNG")
+
+
+def verify_gentv_manifest(archive, aapt2, version_code):
+    # AAPT2 prints a tree with typed values: a quoted "1" is a string, not an integer.
+    tree = ET.Element("root")
+    stack = [(-1, tree)]
+    for raw in aapt_dump(aapt2, "xmltree", archive, "--file", "AndroidManifest.xml").splitlines():
+        line = raw.lstrip()
+        indent = len(raw) - len(line)
+        if line.startswith("E: "):
+            while stack[-1][0] >= indent:
+                stack.pop()
+            child = ET.SubElement(stack[-1][1], line.split()[1])
+            stack.append((indent, child))
+        elif line.startswith("A: "):
+            attribute, _, value = line[3:].partition("=")
+            attribute = attribute.split("(", 1)[0]
+            if attribute.startswith(ANDROID_NS + ":"):
+                attribute = "android:" + attribute[len(ANDROID_NS) + 1:]
+            stack[-1][1].set(attribute, value.split(" (Raw: ", 1)[0])
+
+    manifest = tree.find("manifest")
+    if manifest is None or manifest.get("android:versionCode") != str(version_code):
+        raise ValueError(f"Packaged versionCode must be {version_code}")
+
+    def named(parent, tag, name):
+        if parent is None:
+            return None
+        return next((node for node in parent.findall(tag) if node.get("android:name") == f'"{name}"'), None)
+
+    def enabled_exported(component):
+        return (component is not None and component.get("android:enabled", "true") == "true"
+                and component.get("android:exported") == "true")
+
+    app = manifest.find("application")
+    launch = named(app, "activity", LAUNCHER_ACTIVITY)
+    if not enabled_exported(launch) or launch.get("android:launchMode") != "2":
+        raise ValueError("GHCP requires an enabled, exported singleTask launcher Activity")
+    for key, value in (("PROTOCOL_MAJOR", "1"), ("CONTENT_SERVICE", f'"{GHCP_SERVICE}"')):
+        metadata = named(launch, "meta-data", GHCP_PREFIX + key)
+        if metadata is None or metadata.get("android:value") != value:
+            raise ValueError(f"Missing or incorrect GHCP {key}")
+    service = named(app, "service", GHCP_SERVICE)
+    if (not enabled_exported(service) or service.get("android:isolatedProcess", "false") != "false"
+            or named(service, "intent-filter/action", GHCP_PREFIX + "BIND_CONTENT") is None):
+        raise ValueError("GHCP service must be enabled, exported and declare BIND_CONTENT")
+
+    queries = manifest.find("queries")
+    if named(queries, "package", "com.gentv.tv") is None:
+        raise ValueError("GHCP package visibility must query com.gentv.tv")
+    for category in ("HOME", "COMMON_HOME", "HOME.CC"):
+        matching = [intent for intent in queries.findall("intent")
+                    if named(intent, "action", "android.intent.action.MAIN") is not None
+                    and len(intent.findall("category")) == 1
+                    and named(intent, "category", "android.intent.category." + category) is not None]
+        if not matching:
+            raise ValueError(f"GHCP package visibility must query MAIN + {category}")
 
 
 def controller_resource_paths(archive, resources, aapt2):
@@ -330,13 +390,14 @@ def overlay(dest, checkout, version, profile):
     verify_assets(files, lambda path: (dest / path).read_bytes(), checkout, version, profile)
 
 
-def verify_apk(archive, checkout, version, abis, profile, staged_assets, aapt2):
+def verify_apk(archive, checkout, version, abis, profile, staged_assets, aapt2, version_code=2):
     with zipfile.ZipFile(archive) as apk:
         entries = set(apk.namelist())
         files = {path[len("assets/"):] for path in entries
                  if path.startswith("assets/") and not path.endswith("/")}
         verify_assets(files, lambda path: apk.read("assets/" + path), checkout, version, profile)
         verify_tv_launcher(apk, archive, aapt2)
+        verify_gentv_manifest(archive, aapt2, version_code)
         verify_controller_resources(apk, archive, checkout, aapt2)
         if staged_assets is not None:
             for relative in (CONFIG, "files.txt"):
@@ -356,6 +417,7 @@ def main():
     parser.add_argument("path", type=Path)
     parser.add_argument("other", type=Path)
     parser.add_argument("--version", default="1.5")
+    parser.add_argument("--version-code", type=int, default=2)
     parser.add_argument("--abis", default="arm64-v8a")
     parser.add_argument("--asset-profile", choices=PROFILES, default=os.getenv("ASSET_PROFILE") or "full")
     parser.add_argument("--staged-assets", type=Path)
@@ -375,7 +437,7 @@ def main():
             overlay(args.path, args.other, args.version, args.asset_profile)
         else:
             verify_apk(args.path, args.other, args.version, args.abis, args.asset_profile,
-                       args.staged_assets, args.aapt2)
+                       args.staged_assets, args.aapt2, args.version_code)
     except (OSError, KeyError, ValueError, ET.ParseError, tarfile.TarError, zipfile.BadZipFile) as error:
         parser.exit(1, f"Assets: {error}\n")
 

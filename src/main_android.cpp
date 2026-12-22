@@ -23,6 +23,7 @@
 #include "utils/string_utils.hpp"
 
 #ifdef ANDROID
+#include "utils/android_gentv_home.hpp"
 #include "SDL_cpuinfo.h"
 #include "SDL_stdinc.h"
 #include "SDL_system.h"
@@ -35,6 +36,7 @@ extern "C" JNIEXPORT void JNICALL debugMsg(JNIEnv* env, jclass cls, jstring msg)
 extern "C" JNIEXPORT void JNICALL handlePadding(JNIEnv* env, jclass cls, jboolean val);
 extern "C" JNIEXPORT void JNICALL addDNSSrvRecords(JNIEnv* env, jclass cls, jstring name, jint weight);
 extern "C" JNIEXPORT void JNICALL pauseRenderingJNI(JNIEnv* env, jclass cls);
+extern "C" JNIEXPORT void JNICALL queueGentvHomeActionJNI(JNIEnv*, jclass, jstring);
 extern "C" JNIEXPORT void JNICALL setLanControllerConnectedJNI(JNIEnv*, jclass,
                                                                jboolean);
 
@@ -46,6 +48,29 @@ extern "C" JNIEXPORT void JNICALL handleLeftRight(JNIEnv* env, jclass cls, jbool
     #error
 #endif
 
+static void setGentvNativeReady(bool ready)
+{
+    auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    if (!env) return;
+    auto activity = static_cast<jobject>(SDL_AndroidGetActivity());
+    if (!activity) return;
+
+    jclass clazz = env->GetObjectClass(activity);
+    if (clazz)
+    {
+        jmethodID method = env->GetMethodID(clazz, "setGentvNativeReady", "(Z)V");
+        if (method)
+            env->CallVoidMethod(activity, method, static_cast<jboolean>(ready));
+        env->DeleteLocalRef(clazz);
+    }
+    if (env->ExceptionCheck())
+    {
+        env->ExceptionClear();
+        Log::error("MainAndroid", "Failed to set GenTV Home routing availability.");
+    }
+    env->DeleteLocalRef(activity);
+}
+
 void registering_natives()
 {
     JNINativeMethod stkactivity_tab[] =
@@ -54,7 +79,8 @@ void registering_natives()
         { "handlePadding",      "(Z)V", (void*)&handlePadding },
         { "addDNSSrvRecords",   "(Ljava/lang/String;I)V", (void*)&addDNSSrvRecords },
         { "pauseRenderingJNI",   "()V", (void*)&pauseRenderingJNI },
-        { "setLanControllerConnectedJNI", "(Z)V", (void*)&setLanControllerConnectedJNI }
+        { "setLanControllerConnectedJNI", "(Z)V", (void*)&setLanControllerConnectedJNI },
+        { "queueGentvHomeActionJNI", "(Ljava/lang/String;)V", (void*)&queueGentvHomeActionJNI }
     };
     JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
     assert(env);
@@ -72,6 +98,13 @@ void registering_natives()
         Log::error("MainAndroid", "Failed to register methods of %s.",
             stkactivity_class);
     }
+
+    else
+    {
+        // Transfer a cold launch before android_main builds the first menu.
+        setGentvNativeReady(true);
+    }
+    env->DeleteLocalRef(clazz);
 
     JNINativeMethod stkeditbox_tab[] =
     {
@@ -100,7 +133,10 @@ extern "C" int SDL_main(int argc, char *argv[])
 {
     registering_natives();
     override_default_params_for_mobile();
-    return android_main(argc, argv);
+    const int result = android_main(argc, argv);
+    setGentvNativeReady(false);
+    AndroidGentvHome::clearPendingAction();
+    return result;
 }
 #endif
 

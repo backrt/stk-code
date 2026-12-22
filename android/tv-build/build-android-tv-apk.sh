@@ -54,7 +54,7 @@ dep_name=dependencies-android-src.tar.xz
 dep_sha=961793e4190951c7503c7f5a37efa88ea5346918c48bf8c31c57276d629dde79
 dep_release=https://github.com/supertuxkart/dependencies/releases/download
 export PROJECT_VERSION=${PROJECT_VERSION:-1.5}
-export PROJECT_CODE=${PROJECT_CODE:-1}
+export PROJECT_CODE=${PROJECT_CODE:-2}
 [[ "$PROJECT_VERSION" =~ ^[0-9][a-zA-Z0-9._-]*$ ]] || fail 'Invalid PROJECT_VERSION.'
 [[ "$PROJECT_CODE" =~ ^[1-9][0-9]{0,8}$ ]] || fail 'PROJECT_CODE must be a positive integer of at most nine digits.'
 filename="MiniKart-TV-$PROJECT_VERSION-${abis//,/_}-$ASSET_PROFILE-$BUILD_TYPE$signing_suffix.apk"
@@ -66,8 +66,8 @@ offline=${OFFLINE:-0}
 
 if [[ "${1:-}" == --dry-run ]]; then
     [[ $# -le 2 ]] || fail 'Usage: build-android-tv-apk.sh --dry-run [fixture.apk]'
-    printf 'ABIS=%s BUILD_TYPE=%s ASSETS_MODE=%s ASSET_PROFILE=%s RELEASE_SIGNING_MODE=%s APPLICATION_ID=%s PROJECT_VERSION=%s\n' \
-        "$abis" "$BUILD_TYPE" "$assets_mode" "$ASSET_PROFILE" "$RELEASE_SIGNING_MODE" "$APPLICATION_ID" "$PROJECT_VERSION"
+    printf 'ABIS=%s BUILD_TYPE=%s ASSETS_MODE=%s ASSET_PROFILE=%s RELEASE_SIGNING_MODE=%s APPLICATION_ID=%s PROJECT_VERSION=%s PROJECT_CODE=%s\n' \
+        "$abis" "$BUILD_TYPE" "$assets_mode" "$ASSET_PROFILE" "$RELEASE_SIGNING_MODE" "$APPLICATION_ID" "$PROJECT_VERSION" "$PROJECT_CODE"
     printf 'ASSET_INPUT=%s/%s\nDEPENDENCY_INPUT=%s/%s\nOUTPUT_DIR=%s\n' \
         "$downloads" "$asset_name" "$downloads" "$dep_name" "$dist"
     printf 'APK_FILENAME=%s\n' "$filename"
@@ -246,7 +246,7 @@ apks=("$stage/android/build/outputs/apk/$BUILD_TYPE/"*.apk)
 (( ${#apks[@]} == 1 )) || fail "Expected one $BUILD_TYPE APK."
 apk=${apks[0]}
 python3 "$here/assets.py" verify-apk "$apk" "$stage" --version "$PROJECT_VERSION" --abis "$abis" \
-    --staged-assets "$stage/android/assets" --aapt2 "$aapt"
+    --version-code "$PROJECT_CODE" --staged-assets "$stage/android/assets" --aapt2 "$aapt"
 "$apksigner" verify "$apk"
 
 cp -- "$apk" "$dist/$filename"

@@ -42,6 +42,9 @@ private:
 public:
     virtual void onUpdate(float delta) OVERRIDE;
 
+    static void openSingleRace();
+    static void openStoryMode();
+
     /** \brief implement callback from parent class GUIEngine::Screen */
     virtual void loadedFromFile() OVERRIDE;
     

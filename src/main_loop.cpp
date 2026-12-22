@@ -58,6 +58,7 @@
 #include "states_screens/online/server_selection.hpp"
 #include "states_screens/main_menu_screen.hpp"
 #include "states_screens/state_manager.hpp"
+#include "utils/android_gentv_home.hpp"
 #include "utils/android_lan_controller.hpp"
 #include "utils/profiler.hpp"
 #include "utils/string_utils.hpp"
@@ -620,6 +621,10 @@ void MainLoop::run()
                 PROFILER_PUSH_CPU_MARKER("Input/GUI", 0x7F, 0x00, 0x00);
                 input_manager->update(frame_duration);
                 GUIEngine::update(frame_duration);
+#ifdef ANDROID
+                if (!m_download_assets && !m_request_abort && !m_abort)
+                    AndroidGentvHome::dispatch();
+#endif
                 PROFILER_POP_CPU_MARKER();
                 if (!m_download_assets)
                 {

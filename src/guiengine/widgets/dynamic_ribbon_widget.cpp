@@ -710,7 +710,7 @@ RibbonWidget* DynamicRibbonWidget::getSelectedRibbon(const int playerID)
 {
     for_var_in (RibbonWidget*, row, m_rows)
     {
-        if (GUIEngine::isFocusedForPlayer(row, playerID))
+        if (row && GUIEngine::isFocusedForPlayer(row, playerID))
         {
             return row;
         }
@@ -831,16 +831,16 @@ EventPropagation DynamicRibbonWidget::focused(const int playerID)
     Widget::focused(playerID);
     updateLabel();
 
-    if (getSelectedRibbon(playerID)->getSelectionIDString(playerID) == "")
-    {
-        //fprintf(stderr, "[DynamicRibbonWidget] WARNING: Can't find selection for player %i, selecting first item\n", playerID);
-        getSelectedRibbon(playerID)->setSelection(0, playerID);
-    }
+    RibbonWidget* row = getSelectedRibbon(playerID);
+    if (!row) return EVENT_LET;
+
+    if (row->getSelectionIDString(playerID).empty())
+        row->setSelection(0, playerID);
 
     for_var_in (DynamicRibbonHoverListener*, listener, m_hover_listeners)
     {
-        listener->onSelectionChanged(this, getSelectedRibbon(playerID)->getSelectionIDString(playerID),
-                                     getSelectedRibbon(playerID)->getSelectionText(playerID), playerID);
+        listener->onSelectionChanged(this, row->getSelectionIDString(playerID),
+                                     row->getSelectionText(playerID), playerID);
     }
 
     return EVENT_LET;

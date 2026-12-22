@@ -374,6 +374,69 @@ void MainMenuScreen::onUpdate(float delta)
 
 // ----------------------------------------------------------------------------
 
+void MainMenuScreen::openSingleRace()
+{
+#ifndef SERVER_ONLY
+    NetworkConfig::get()->unsetNetworking();
+    KartSelectionScreen* s = OfflineKartSelectionScreen::getInstance();
+    s->setMultiplayer(false);
+    s->setFromOverworld(false);
+    s->setGoToOverworldNext(false);
+    s->push();
+#endif
+}
+
+// ----------------------------------------------------------------------------
+
+void MainMenuScreen::openStoryMode()
+{
+#ifndef SERVER_ONLY
+    NetworkConfig::get()->unsetNetworking();
+    PlayerProfile *player = PlayerManager::getCurrentPlayer();
+
+    // Start the story mode (and speedrun) timer
+    story_mode_timer->startTimer();
+
+    if (player->isFirstTime())
+    {
+        CutsceneWorld::setUseDuration(true);
+        StateManager::get()->enterGameState();
+        RaceManager::get()->setMinorMode(RaceManager::MINOR_MODE_CUTSCENE);
+        RaceManager::get()->setNumKarts( 0 );
+        RaceManager::get()->setNumPlayers(0);
+        RaceManager::get()->startSingleRace("introcutscene", 999, false);
+
+        std::vector<std::string> parts;
+        parts.push_back("introcutscene");
+        parts.push_back("introcutscene2");
+        ((CutsceneWorld*)World::getWorld())->setParts(parts);
+
+        CutSceneGeneral* scene = CutSceneGeneral::getInstance();
+        scene->push();
+        return;
+    }
+    else
+    {
+        // Unpause the story mode timer when entering back the story mode
+        story_mode_timer->unpauseTimer(/* exit loading pause */ false);
+
+        const std::string default_kart = UserConfigParams::m_default_kart;
+        if (player->isLocked(default_kart))
+        {
+            KartSelectionScreen *next = OfflineKartSelectionScreen::getInstance();
+            next->setFromOverworld(false);
+            next->setGoToOverworldNext();
+            next->setMultiplayer(false);
+            next->push();
+            return;
+        }
+        OverWorld::enterOverWorld();
+    }
+#endif
+}
+
+// ----------------------------------------------------------------------------
+
 void MainMenuScreen::eventCallback(Widget* widget, const std::string& name,
                                    const int playerID)
 {
@@ -542,11 +605,7 @@ void MainMenuScreen::eventCallback(Widget* widget, const std::string& name,
 #endif
     if (selection == "new")
     {
-        NetworkConfig::get()->unsetNetworking();
-        KartSelectionScreen* s = OfflineKartSelectionScreen::getInstance();
-        s->setMultiplayer(false);
-        s->setFromOverworld(false);
-        s->push();
+        openSingleRace();
     }
     else if (selection == "multiplayer")
     {
@@ -585,47 +644,7 @@ void MainMenuScreen::eventCallback(Widget* widget, const std::string& name,
     }
     else if (selection == "story")
     {
-        NetworkConfig::get()->unsetNetworking();
-        PlayerProfile *player = PlayerManager::getCurrentPlayer();
-
-        // Start the story mode (and speedrun) timer
-        story_mode_timer->startTimer();
-
-        if (player->isFirstTime())
-        {
-            CutsceneWorld::setUseDuration(true);
-            StateManager::get()->enterGameState();
-            RaceManager::get()->setMinorMode(RaceManager::MINOR_MODE_CUTSCENE);
-            RaceManager::get()->setNumKarts( 0 );
-            RaceManager::get()->setNumPlayers(0);
-            RaceManager::get()->startSingleRace("introcutscene", 999, false);
-
-            std::vector<std::string> parts;
-            parts.push_back("introcutscene");
-            parts.push_back("introcutscene2");
-            ((CutsceneWorld*)World::getWorld())->setParts(parts);
-            //RaceManager::get()->startSingleRace("introcutscene2", 999, false);
-            
-            CutSceneGeneral* scene = CutSceneGeneral::getInstance();
-            scene->push();
-            return;
-        }
-        else
-        {
-            // Unpause the story mode timer when entering back the story mode
-            story_mode_timer->unpauseTimer(/* exit loading pause */ false);
-
-            const std::string default_kart = UserConfigParams::m_default_kart;
-            if (player->isLocked(default_kart))
-            {
-                KartSelectionScreen *next = OfflineKartSelectionScreen::getInstance();
-                next->setGoToOverworldNext();
-                next->setMultiplayer(false);
-                next->push();
-                return;
-            }
-            OverWorld::enterOverWorld();
-        }
+        openStoryMode();
     }
     else if (selection == "online")
     {

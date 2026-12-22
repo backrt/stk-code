@@ -38,7 +38,7 @@ Package name=com.backrt.kidskart id=7f
       () "Mini Kart TV"
 """
 TV_BADGING = """\
-package: name='com.backrt.kidskart' versionCode='1' versionName='1.5'
+package: name='com.backrt.kidskart' versionCode='2' versionName='1.5'
 leanback-launchable-activity: name='org.supertuxkart.stk_dbg.SuperTuxKartActivity' label='Mini Kart TV' icon='' banner='res/tv1.png'
 """
 TV_RESOURCES = RESOURCE_DUMP + """\
@@ -93,6 +93,78 @@ class TvLauncherApkTest(unittest.TestCase):
         self.banners["res/tv3.png"] = self.banners["res/tv2.png"]
         with self.assertRaisesRegex(ValueError, "960x540 PNG"):
             self.verify()
+
+
+GHCP_MANIFEST_DUMP = """
+N: android=http://schemas.android.com/apk/res/android (line=2)
+  E: manifest (line=2)
+    A: android:versionCode(0x0101021b)=2
+      E: queries (line=5)
+          E: package (line=6)
+            A: android:name(0x01010003)="com.gentv.tv" (Raw: "com.gentv.tv")
+          E: intent (line=7)
+              E: action (line=8)
+                A: android:name(0x01010003)="android.intent.action.MAIN"
+              E: category (line=9)
+                A: android:name(0x01010003)="android.intent.category.HOME"
+          E: intent (line=11)
+              E: action (line=12)
+                A: android:name(0x01010003)="android.intent.action.MAIN"
+              E: category (line=13)
+                A: android:name(0x01010003)="android.intent.category.COMMON_HOME"
+          E: intent (line=15)
+              E: action (line=16)
+                A: android:name(0x01010003)="android.intent.action.MAIN"
+              E: category (line=17)
+                A: android:name(0x01010003)="android.intent.category.HOME.CC"
+      E: application (line=21)
+          E: activity (line=33)
+            A: android:name(0x01010003)="org.supertuxkart.stk_dbg.SuperTuxKartActivity"
+            A: android:exported(0x01010010)=true
+            A: android:launchMode(0x0101001d)=2
+              E: meta-data (line=49)
+                A: android:name(0x01010003)="com.gentv.tv.home.PROTOCOL_MAJOR"
+                A: android:value(0x01010024)=1
+              E: meta-data (line=50)
+                A: android:name(0x01010003)="com.gentv.tv.home.CONTENT_SERVICE"
+                A: android:value(0x01010024)="org.supertuxkart.stk_dbg.GentvHomeContentService"
+          E: service (line=58)
+            A: android:name(0x01010003)="org.supertuxkart.stk_dbg.GentvHomeContentService"
+            A: android:enabled(0x0101000e)=true
+            A: android:exported(0x01010010)=true
+              E: intent-filter (line=60)
+                  E: action (line=61)
+                    A: android:name(0x01010003)="com.gentv.tv.home.BIND_CONTENT"
+"""
+
+
+class GentvManifestTest(unittest.TestCase):
+    @staticmethod
+    def verify(dump, version_code=2):
+        with patch.object(assets.subprocess, "run",
+                          return_value=subprocess.CompletedProcess([], 0, dump, "")) as run:
+            assets.verify_gentv_manifest("app.apk", "aapt2", version_code)
+            run.assert_called_once_with(
+                ["aapt2", "dump", "xmltree", "app.apk", "--file", "AndroidManifest.xml"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+
+    def test_checks_typed_meta_data_and_version_code(self):
+        self.verify(GHCP_MANIFEST_DUMP.replace("android:", assets.ANDROID_NS + ":"))
+        self.verify(GHCP_MANIFEST_DUMP.replace("versionCode(0x0101021b)=2", "versionCode(0x0101021b)=57"), 57)
+        for old, new, error in (
+            ("versionCode(0x0101021b)=2", "versionCode(0x0101021b)=1", "versionCode"),
+            ("value(0x01010024)=1", 'value(0x01010024)="1"', "PROTOCOL_MAJOR"),
+            ('value(0x01010024)="org.', 'value(0x01010024)="wrong.', "CONTENT_SERVICE"),
+            ("launchMode(0x0101001d)=2", "launchMode(0x0101001d)=1", "singleTask"),
+            ("enabled(0x0101000e)=true", "enabled(0x0101000e)=false", "service"),
+            ("com.gentv.tv.home.BIND_CONTENT", "com.example.BIND", "BIND_CONTENT"),
+            ('"com.gentv.tv"', '"com.example.launcher"', "query com.gentv.tv"),
+            ("android.intent.category.COMMON_HOME", "android.intent.category.HOME", "COMMON_HOME"),
+            ("android.intent.category.HOME.CC", "android.intent.category.HOME", "HOME.CC"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                self.verify(GHCP_MANIFEST_DUMP.replace(old, new))
 
 
 class ControllerApkTest(unittest.TestCase):
@@ -211,7 +283,7 @@ class ControllerMenuOverlayTest(unittest.TestCase):
             for name, original in self.controller.items():
                 apk.writestr("res/raw/" + name, original)
             apk.writestr("lib/arm64-v8a/libmain.so", b"native fixture")
-        with patch.object(assets, "verify_tv_launcher"):
+        with patch.object(assets, "verify_tv_launcher"), patch.object(assets, "verify_gentv_manifest"):
             assets.verify_apk(self.archive, CHECKOUT, "1.5", "arm64-v8a", profile, self.staged, None)
 
     def test_packages_all_menu_entries_in_both_profiles(self):
